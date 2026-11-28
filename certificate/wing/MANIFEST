@@ -1,4 +1,20 @@
-Wing orbit certificate, concise form (2026-11-06).  W = 162 = 32 + 32 + 40 + 58.
+Wing orbit certificate.  Default method (2026-11-28): W = 149 per wing orbit, plus 4 once per cube.
+Older staged method (concise form, 2026-11-06): W = 162 = 32 + 32 + 40 + 58 (certsolve --stagedwings).
+
+cycles.txt (default method): 4,048 lines, one solving sequence for each 3-cycle of the 24 wings of one
+orbit (6x6x6 reference, moves of depth 1 and 2; depth 2 = the orbit's slice depth).  Each keeps every
+centre colour-solved and corners, midges and the other wing orbits in place.  Lengths 8:2400 9:912
+10:640 11:48 12:48, longest 12.  The cheapest line per 3-cycle among actions.txt and twsearch-optimal
+3-cycles under the 48 symmetries and inversion (actions.txt alone gives every 3-cycle, worst 13).
+Method: the parity fix S D2 S D2 S D2 S D2 S, S = a clockwise quarter turn dF of the slice of every wing
+orbit d that is an odd permutation (4 + 5x moves for x such orbits, once per cube); then each orbit is an
+even permutation p, solved by need(p) = (24 - #odd-length cycles of p)/2 <= 12 lines, each lowering need
+by one.  Bound: 5 + 12 x 12 = 149 per orbit, plus 4.
+Check: tools/wing3check cycles.txt (--maxn 12 --maxpar 20): every line legal, a 3-cycle, no side effect on
+N 4..12 at every depth; all 4,048 3-cycles; every even cycle type (793) has a 3-cycle lowering need;
+need <= 12; the parity fix on N 4..20 for every non-empty set of odd orbits (1,515 cases).  PASS.
+
+Staged method:
 
 actions.txt: 5,332 wing algorithms, one per line (certcube move text; depth 2 = the wing orbit's slice depth),
 one per distinct permutation of the 24 wings, the cheapest; each keeps every centre colour-solved and leaves

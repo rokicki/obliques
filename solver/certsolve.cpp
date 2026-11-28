@@ -10,7 +10,11 @@
 // rows[y-1][x-1].  A certificate line acts on xorbits (1,2)/(2,1) with layer depths 1..3; for the
 // chiral pair (a,b)/(b,a) its depths 2 and 3 become a+1 and b+1.  Order: 1ud then 2ud
 // for every pair (other obliques keep their U and D faces), then 3ax then 4op for every pair (other
-// obliques keep their colours).
+// obliques keep their colours).  Then mids, diagonals, corners (and midges), and the wing orbits.
+// Wings (default): one parity fix S D2 S D2 S D2 S D2 S for all odd wing orbits at once (S = dF for each
+// such depth d; 4 + 5 per odd orbit), then each orbit by at most 12 three-cycles from wing/cycles.txt
+// (a beam search over sequences of 3-cycles that each lower (24 - #odd cycles)/2 by one): W = 149 per
+// orbit plus 4 once.  --stagedwings: the four staged wing tables of wing/actions.txt (W = 162).
 //
 // Default: every stage plays its table line (the plain sum, P <= 80).  --bound: at each boundary
 // (1ud/2ud and 3ax/4op) the first stage's solution is chosen as the boundary finders choose theirs
@@ -939,6 +943,9 @@ static void usage() {
         "    --deepprop c    --bound: longest algorithm for the second action (default 8)\n"
         "    --base f        --bound: algorithm pool, repeatable (default: pair3, p8s10, p9, eg8 and c12x.cls\n"
         "                    in pools/ beside the directory holding certsolve, beside certsolve, else here)\n"
+        "    --wingbeam b    wings: beam width over the 3-cycle sequences (default 8; 1 = greedy)\n"
+        "    --stagedwings   wings by the four staged tables of wing/actions.txt (W 162) instead of the\n"
+        "                    parity fix + 3-cycles of wing/cycles.txt (W 149, plus 4 once)\n"
         "    --obliques      solve the oblique orbits only\n"
         "    --solvedobl     testing: start with the oblique orbits solved\n"
         "    -t n            threads (default: all cores)\n"
@@ -979,6 +986,8 @@ int main(int argc, char **argv) {
   bool readScramble = false, readFacelets = false, printFacelets = false, writeMoves = false, detail = false, verify = false;
   int mkK = -1, mkC = 4, colAct = 6;
   bool mkRelaxed = false;
+  bool stagedW = false;  // --stagedwings: the staged wing tables instead of parity fix + 3-cycles
+  int w3Beam = 8;
   std::string mkOut, expandOut;
   const std::string home = getenv("HOME") ? getenv("HOME") : ".";
   std::string cacheDir = home + "/.cache/certsolve", root = defaultCertDir(argv[0]);
@@ -1000,6 +1009,8 @@ int main(int argc, char **argv) {
     else if (a == "--verify") verify = true;                  // replay on the independent sticker simulator
     else if (a == "--timing") timing = true;
     else if (a == "--bound") bound = true;
+    else if (a == "--stagedwings") stagedW = true;
+    else if (a == "--wingbeam") need(1), w3Beam = std::max(1, atoi(argv[++i]));
     else if (a == "--ud") need(1), XUD = atoi(argv[++i]);
     else if (a == "--ax") need(1), XAX = atoi(argv[++i]);
     else if (a == "--prop") need(1), C = atoi(argv[++i]);
@@ -1170,6 +1181,9 @@ int main(int argc, char **argv) {
   Orb24 diagO, midO;
   ColStage diag[3], mid[2];
   WingStage wing[4];
+  struct W3 { int dst[24]; std::vector<cc::Mv> mv; };
+  std::vector<W3> w3;
+  int w3Max = 0;
   int phiD[24], phiM[24], phiW[24], phiWinv[24];
   const int nW = My, nD = My, nM = odd ? My : 0;  // orbits: wing depths 2..My+1, diagonal depths 2..My+1, mid depths 2..My+1
   const Ctr cRestLoad = ctrNow();
@@ -1200,9 +1214,54 @@ int main(int argc, char **argv) {
             }
     }
     const double tw = now();
-    if (!loadWingActs(certW + "/actions.txt")) return 1;
-    for (int s = 0; s < 4; s++) if (!wing[s].build(wsub[s], T)) return 1;
-    fprintf(stderr, "wing tables rebuilt from %zu algorithms: worst %d + %d + %d + %d (%.0fs)\n", wingActs.size(), wing[0].longest, wing[1].longest, wing[2].longest, wing[3].longest, now() - tw);
+    if (stagedW) if (!loadWingActs(certW + "/actions.txt")) return 1;
+    if (stagedW) {
+      for (int s = 0; s < 4; s++) if (!wing[s].build(wsub[s], T)) return 1;
+      fprintf(stderr, "wing tables rebuilt from %zu algorithms: worst %d + %d + %d + %d (%.0fs)\n", wingActs.size(), wing[0].longest, wing[1].longest, wing[2].longest, wing[3].longest, now() - tw);
+    } else {
+      // the 3-cycle lines: wing/cycles.txt (checked by wing3check), one line per 3-cycle of the 24 wings.
+      // Only the orbit's wings are tracked here (the side effects are wing3check's job), but a line whose outer turns alone
+      // move the orbit's wings is refused.
+      std::unordered_map<std::string, size_t> idx;
+      auto add = [&](std::vector<cc::Mv> mv) {
+        int dst[24], outer[24];
+        for (int k = 0; k < 24; k++) dst[k] = outer[k] = k;
+        for (auto &m : mv) {
+          if (m.depth != 1 && m.depth != 2) return;
+          for (int k = 0; k < 24; k++) dst[k] = mw[m.face][m.depth][m.amt][dst[k]];
+          if (m.depth == 1) for (int k = 0; k < 24; k++) outer[k] = mw[m.face][1][m.amt][outer[k]];
+        }
+        int moved = 0;
+        for (int k = 0; k < 24; k++) moved += dst[k] != k;
+        if (moved != 3) return;
+        for (int k = 0; k < 24; k++) if (outer[k] != k) { fprintf(stderr, "wing 3-cycles: a line whose outer turns move wings: skipped\n"); return; }
+        const std::string key((const char *)dst, sizeof dst);
+        auto it = idx.find(key);
+        if (it == idx.end()) { idx[key] = w3.size(); W3 a; memcpy(a.dst, dst, sizeof dst); a.mv = mv; w3.push_back(a); }
+        else if (w3[it->second].mv.size() > mv.size()) w3[it->second].mv = mv;
+      };
+      const std::string src = certW + "/cycles.txt";
+      {
+        std::string data;
+        if (!readAll(src, data)) { fprintf(stderr, "cannot read %s\n", src.c_str()); return 1; }
+        long lines = 0;
+        for (size_t s0 : lineStarts(data)) {
+          const std::string l = lineAtPos(data, s0);
+          if (l.empty() || l[0] == '#') continue;
+          std::vector<cc::Mv> mv;
+          if (!cc::parseMoves(l, mv) || mv.empty()) { fprintf(stderr, "wing/cycles.txt: bad line\n"); return 1; }
+          add(mv);
+          lines++;
+        }
+        if (lines != (long)w3.size()) { fprintf(stderr, "wing/cycles.txt: %ld lines but %zu distinct 3-cycles\n", lines, w3.size()); return 1; }
+      }
+      std::map<int, long> h;
+      for (auto &a : w3) { h[a.mv.size()]++; w3Max = std::max<int>(w3Max, a.mv.size()); }
+      fprintf(stderr, "wing 3-cycles from %s: %zu, worst %d; by length:", src.c_str(), w3.size(), w3Max);
+      for (auto &[l, n] : h) fprintf(stderr, " %d:%ld", l, n);
+      fprintf(stderr, "\n");
+      if (w3.size() != 24 * 23 * 22 / 3) { fprintf(stderr, "wing 3-cycles: not every 3-cycle is given\n"); return 1; }
+    }
     const int xdD[4] = {0, 1, 2, 0}, xdM[4] = {0, 1, 2, 4}, xdW[4] = {0, 1, 2, 0};
     if (!layoutMap(diagO.mp, 2, 2, 2, xdD, [](const xcube &c, uint8_t *X) { readOrbitPhys(c, 1, 1, X); }, true, phiD) ||
         !layoutMap(midO.mp, 3, 3, 2, xdM, [](const xcube &c, uint8_t *X) { readOrbitPhys(c, 3, 1, X); }, true, phiM) ||
@@ -1276,9 +1335,10 @@ int main(int argc, char **argv) {
   if (!oblOnly) {
     for (int s = 0; s < 3; s++) Db += diag[s].worst;
     if (odd) for (int s = 0; s < 2; s++) Mb += mid[s].worst;
-    for (int s = 0; s < 4; s++) Wb += wing[s].longest;
+    if (stagedW) for (int s = 0; s < 4; s++) Wb += wing[s].longest;
+    else Wb = 5 + 12 * w3Max;  // per orbit; + 4 once (below)
   }
-  const long polyBound = (long)pairs.size() * Pb + (oblOnly ? 0 : (long)nM * Mb + (long)nD * Db + Cb + (long)nW * Wb);
+  const long polyBound = (long)pairs.size() * Pb + (oblOnly ? 0 : (long)nM * Mb + (long)nD * Db + Cb + (long)nW * Wb + (oblOnly || stagedW ? 0 : 4));
   printf("# N=%d: %zu oblique pairs%s; mode %s\n", N, pairs.size(), solvedObl ? " (started solved: --solvedobl)" : "", bound ? "boundary choice" : "table lines (plain sum)");
   if (bound) printf("# bounds: 1ud + 2ud <= %d, 3ax + 4op <= %d; actions of at most %d moves, slack %d, deep %d (second action at most %d)\n", XUD, XAX, C, SL, DEEP, DP);
   if (!oblOnly)
@@ -1480,6 +1540,79 @@ int main(int argc, char **argv) {
         flushSeg();
       }
       // wings
+      if (!stagedW) {
+        // bulk parity fix: S D2 S D2 S D2 S D2 S, S = a quarter turn of slice dF for every odd orbit d
+        auto parityOdd = [&](int d) {
+          const auto &a = cube.wingorbits[d - 2].a;
+          bool seen[24] = {};
+          int cyc = 0;
+          for (int k = 0; k < 24; k++) if (!seen[k]) { cyc++; for (int j = k; !seen[j]; j = a[j]) seen[j] = true; }
+          return (24 - cyc) & 1;
+        };
+        std::vector<int> X;
+        for (int d = 2; d <= My + 1; d++) if (parityOdd(d)) X.push_back(d);
+        long pm = 0;
+        if (!X.empty()) {
+          for (int rep = 0; rep < 5; rep++) {
+            for (int d : X) { dmove({d, (short)2, (short)1}, cube); pm++; }
+            if (rep < 4) { dmove({1, (short)5, (short)2}, cube); pm++; }
+          }
+          for (int d = 2; d <= My + 1; d++) if (parityOdd(d)) die("wing parity fix left an odd orbit");
+        }
+        cnt[4] += pm;
+        if (detail) printf("cube %d wing parity: %zu odd orbits, %ld moves\n", cu + 1, X.size(), pm);
+        flushSeg();
+        for (int d = 2; d <= My + 1; d++) {
+          const int dep[3] = {0, 1, d};
+          int pinv[24];
+          auto rd = [&] { for (int k = 0; k < 24; k++) pinv[phiWinv[cube.wingorbits[d - 2].a[phiW[k]]]] = k; };
+          rd();
+          auto need = [](const int *p) {
+            bool seen[24] = {};
+            int odd = 0;
+            for (int k = 0; k < 24; k++) if (!seen[k]) { int len = 0; for (int j = k; !seen[j]; j = p[j]) seen[j] = true, len++; odd += len & 1; }
+            return (24 - odd) / 2;
+          };
+          // beam over 3-cycles that each lower the number needed by one; cost = moves
+          struct BN { int p[24]; int cost; std::vector<int> path; };
+          std::vector<BN> beam(1);
+          memcpy(beam[0].p, pinv, sizeof pinv);
+          beam[0].cost = 0;
+          const int n0 = need(pinv);
+          for (int step = 0; step < n0; step++) {
+            std::vector<BN> next;
+            for (auto &b : beam) {
+              const int nb = need(b.p);
+              for (size_t i = 0; i < w3.size(); i++) {
+                BN c;
+                for (int t = 0; t < 24; t++) c.p[t] = w3[i].dst[b.p[t]];
+                if (need(c.p) != nb - 1) continue;
+                c.cost = b.cost + w3[i].mv.size();
+                c.path = b.path;
+                c.path.push_back(i);
+                next.push_back(std::move(c));
+              }
+            }
+            if (next.empty()) die("wing depth " + std::to_string(d) + ": no 3-cycle lowers the count");
+            std::stable_sort(next.begin(), next.end(), [](const BN &x, const BN &y) { return x.cost < y.cost; });
+            std::vector<BN> keep;
+            std::unordered_set<std::string> seenS;
+            for (auto &c : next) {
+              if ((int)keep.size() >= w3Beam) break;
+              if (seenS.insert(std::string((const char *)c.p, sizeof c.p)).second) keep.push_back(std::move(c));
+            }
+            beam = std::move(keep);
+          }
+          int tot = 0;
+          for (int i : beam[0].path) { playDep(w3[i].mv, dep); tot += w3[i].mv.size(); }
+          rd();
+          for (int t = 0; t < 24; t++) if (pinv[t] != t) die("wing depth " + std::to_string(d) + ": 3-cycles did not solve the orbit");
+          cnt[4] += tot;
+          if (tot > Wb - 5) fails++;
+          if (detail) printf("cube %d wing %d: %d 3-cycles, %d moves\n", cu + 1, d, n0, tot);
+          flushSeg();
+        }
+      } else
       for (int d = 2; d <= My + 1; d++) {
         const int dep[3] = {0, 1, d};
         std::string parts;
