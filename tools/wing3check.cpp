@@ -30,7 +30,12 @@
 // still available), one 3x3x3 solve of the frame (at most 20 face turns, God's number) solves corners, midges and
 // every wing orbit at once.  On even n the frame's edges are virtual and start with the corners' permutation parity.
 //
-//   wing3check FILE [--relative] [--maxn N (default 12, checks 1)] [--maxpar N (default 20, check 4)]
+// --cores (certificate/wing/relcores.txt, implies --relative): extra lines that certsolve may play when they remove more
+// need per move; they carry no part of the bound.  Only check 1's side effects are run, on each line as given (the
+// conditions are invariant under the 48 cube symmetries and inversion, under which certsolve expands the lines), and
+// each line's relative effect must be an even permutation that moves wings.
+//
+//   wing3check FILE [--relative | --cores] [--maxn N (default 12, checks 1)] [--maxpar N (default 20, check 4)]
 #include "certcube.h"
 #include <algorithm>
 #include <chrono>
@@ -108,13 +113,14 @@ int main(int argc, char **argv) {
   for (int i = 0; i < argc; i++) printf(" %s", argv[i]);
   printf("\n");
   int maxN = 12, maxPar = 20;
-  bool relative = false;
+  bool relative = false, coresOnly = false;
   std::string path;
   for (int i = 1; i < argc; i++) {
     std::string o = argv[i];
     if (o == "--maxn" && i + 1 < argc) maxN = atoi(argv[++i]);
     else if (o == "--maxpar" && i + 1 < argc) maxPar = atoi(argv[++i]);
     else if (o == "--relative") relative = true;
+    else if (o == "--cores") relative = coresOnly = true;
     else if (o[0] == '-') { fprintf(stderr, "unknown option %s\n", o.c_str()); return 1; }
     else if (path.empty()) path = o;
     else { fprintf(stderr, "one file only\n"); return 1; }
@@ -172,6 +178,16 @@ int main(int argc, char **argv) {
     for (int k = 0; k < 24; k++) moved += P[k] != k;
     int cl = 0;  // a 3-cycle: three moved wings in one cycle
     for (int k = 0; k < 24; k++) if (P[k] != k) { cl = 1; for (int j = P[k]; j != k; j = P[j]) cl++; break; }
+    if (coresOnly) {
+      bool sn[24] = {};
+      int c = 0;
+      for (int k = 0; k < 24; k++) if (!sn[k]) { c++; for (int j = k; !sn[j]; j = P[j]) sn[j] = true; }
+      if (moved == 0 || ((24 - c) & 1)) { if (notCyc++ < 5) printf("  relative effect odd or identity: %s\n", l.c_str()); continue; }
+      for (auto &R : runs)
+        if (!R.check(mv, W.data(), relative)) { if (side++ < 5) printf("  side effect on %dx%dx%d depth %d: %s\n", R.N, R.N, R.N, R.d, l.c_str()); break; }
+      lenH[mv.size()]++;
+      continue;
+    }
     if (moved != 3 || cl != 3) { if (notCyc++ < 5) printf("  not a 3-cycle: %s\n", l.c_str()); continue; }
     for (auto &R : runs)
       if (!R.check(mv, W.data(), relative)) { if (side++ < 5) printf("  side effect on %dx%dx%d depth %d: %s\n", R.N, R.N, R.N, R.d, l.c_str()); good = false; break; }
@@ -183,6 +199,13 @@ int main(int argc, char **argv) {
     lenH[len]++;
   }
   fclose(f);
+  if (coresOnly) {
+    printf("lines: %ld, %ld bad, %ld odd or identity, %ld with a side effect (N 4..%d, %zu size/depth cases); lengths:", lines, bad, notCyc, side, maxN, runs.size());
+    for (auto &[l, n] : lenH) printf(" %d:%ld", l, n);
+    const bool okc = !bad && !notCyc && !side && lines > 0;
+    printf("\n%s: every line keeps centres colour-solved and moves everything outside the orbit only as its outer turns do (%.0fs)\n", okc ? "PASS" : "FAIL", now() - t0);
+    return okc ? 0 : 1;
+  }
   for (auto &[p, len] : cyc) longest = std::max(longest, len);
   std::map<int, long> distH;
   for (auto &[p, len] : cyc) distH[len]++;

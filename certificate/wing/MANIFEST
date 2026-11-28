@@ -19,6 +19,13 @@ as a legal 3x3x3 position; on even n its edges are virtual and start with the co
 corners, midges and every wing orbit home.  Bound: 5 + 12 x 9 = 113 per orbit, plus 4, plus 20.
 Check: tools/wing3check relcycles.txt --relative (--maxn 12 --maxpar 20): PASS.
 
+relcores.txt: 1,061 lines, one per class under the 48 symmetries and inversion, of centre-keeping lines of 5 to 7
+moves (starting and ending with a slice turn) whose relative effect is an even permutation other than a 3-cycle
+(2.2 53, 2.2.2.2 96, 2.2.3 24, 2.2.3.3 1, 2.4 6, 3.3 411, 3.5 1, 4.4 37, 5 382, 5.5 9, 7 41 classes); from an
+exhaustive search of all such lines of at most 7 moves (devtools/relbrute.cpp, relcanon.cpp in rokicki/orbitsolve).
+certsolve plays one when it removes more need per move than any 3-cycle; they carry no part of the bound (each
+step costs at most 9 moves per unit of need either way).  Check: tools/wing3check relcores.txt --cores: PASS.
+
 cycles.txt (default method): 4,048 lines, one solving sequence for each 3-cycle of the 24 wings of one
 orbit (6x6x6 reference, moves of depth 1 and 2; depth 2 = the orbit's slice depth).  Each keeps every
 centre colour-solved and corners, midges and the other wing orbits in place.  Lengths 8:2400 9:912

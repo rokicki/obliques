@@ -77,7 +77,14 @@ very end brings the frame home, and every wing orbit with it.
    3-cycles, at most 9 moves each (5:864 6:2480 7:248 8:264 9:192).
 
 So an orbit takes at most 5 + 12 x 9 = **113** moves, plus 4 once, plus the final 3x3x3 solve (20; on even n
-this replaces the corners-only 11).  Typical: about 57 moves per orbit (pure 3-cycles: about 90).
+this replaces the corners-only 11).
+
+All orbits share the frame, so certsolve works on them together: each step plays, over every unsolved orbit,
+the line that removes the most need per move, from the 3-cycles and from `wing/relcores.txt` (1,061 classes,
+under symmetry, of 5- to 7-move lines with larger relative effects: double 3-cycles, 5-cycles, 7-cycles, ...).
+Every step still costs at most 9 moves per unit of need and touches only its own orbit's need, so the bound
+stands.  Typical: about 46 moves per orbit at n = 20 (one orbit at a time with 3-cycles only, `--wingorder seq`:
+about 57; pure 3-cycles: about 90).
 `certsolve --purewings` keeps corners and midges in place throughout (pure 3-cycles of `wing/cycles.txt`,
 at most 12 moves: W = 149), `--stagedwings` uses the older staged method (W = 162).  `wing3check --relative`
 checks the lines (relative effect, side effects on every size and depth), their coverage, the lemma for every
@@ -135,7 +142,7 @@ worst cases, and the rule for rebuilding the full tables.
 |---|---|---|
 | `oblique/` | the four oblique pair stages (P = 80), small form: lines not one stage move away from a shorter class (3.9M of 28.9M lines); the full tables are rebuilt by a breadth-first pass | 206 MB |
 | `mid/`, `diagonal/` | the mid and diagonal stages, concise form: a few kept lines; short ones serve as moves of a Dijkstra search that rebuilds every position within the stage worst | 240 KB, 72 KB |
-| `wing/` | `relcycles.txt`: one line per 3-cycle relative to the frame (4,048, at most 9 moves; the default wing method); `cycles.txt`: one line per pure 3-cycle (at most 12; `--purewings`); `actions.txt`: the wing algorithms (5,332, under symmetry) for the staged method | 73 KB + 101 KB + 144 KB |
+| `wing/` | `relcycles.txt`: one line per 3-cycle relative to the frame (4,048, at most 9 moves; the default wing method); `relcores.txt`: 1,061 multi-cycle relative lines (speed-ups only); `cycles.txt`: one line per pure 3-cycle (at most 12; `--purewings`); `actions.txt`: the wing algorithms (5,332, under symmetry) for the staged method | 73 + 22 + 101 + 144 KB |
 
 Corners (11, even n) and corners plus midges (20, odd n) need no certificate: they are the 3x3x3 corner
 group's diameter (a full breadth-first search) and God's number for the 3x3x3.
@@ -211,7 +218,7 @@ same way but take much longer (AX 38: about 3 days of search and 10.6 hours of c
 | `udindcheck.py`, `axindcheck.py` | independent checks of the same, from twsearch puzzle files only (use pypy) |
 | `pairdepth` | the pair sequences work for every pair (p, q) |
 | `diagcheck`, `midcheck`, `wingcheck` | check diagonal, mid and wing stage lines on every size and depth (their coverage check needs the full forms, which are not included; certsolve rebuilds them in memory) |
-| `wing3check` | check the 3-cycle wing methods: `relcycles.txt` (`--relative`) or `cycles.txt` lines (side effects on every size and depth), all 4,048 three-cycles, at most 12 per orbit, and the parity fix |
+| `wing3check` | check the 3-cycle wing methods: `relcycles.txt` (`--relative`), `relcores.txt` (`--cores`: side effects) or `cycles.txt` lines (side effects on every size and depth), all 4,048 three-cycles, at most 12 per orbit, and the parity fix |
 | `boundx`, `boundcheck` | UD boundary search and check (CPU) |
 | `axbx`, `axbcheck` | 3ax/4op boundary search and check (CPU) |
 | `gpuboundx`, `gpubound`, `gpuaxbx`, `gpuaxbcheck` | the same on the GPU |

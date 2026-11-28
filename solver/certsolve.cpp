@@ -946,7 +946,10 @@ static void usage() {
         "    --deepprop c    --bound: longest algorithm for the second action (default 8)\n"
         "    --base f        --bound: algorithm pool, repeatable (default: pair3, p8s10, p9, eg8 and c12x.cls\n"
         "                    in pools/ beside the directory holding certsolve, beside certsolve, else here)\n"
-        "    --wingbeam b    wings: beam width over the 3-cycle sequences (default 8; 1 = greedy)\n"
+        "    --wingbeam b    wings, --wingorder seq: beam width over the 3-cycle sequences (default 8; 1 = greedy)\n"
+        "    --wingorder o   relative wings: inter (default) plays, over all wing orbits at once, the line with the\n"
+        "                    fewest moves per unit of progress (3-cycles of relcycles.txt and the multi-cycle lines of\n"
+        "                    relcores.txt); seq solves one orbit at a time with 3-cycles (beam)\n"
         "    --purewings     wings by parity fix + pure 3-cycles of wing/cycles.txt (W 149, plus 4 once), keeping\n"
         "                    corners and midges, instead of 3-cycles relative to the frame of wing/relcycles.txt\n"
         "                    (W 113, plus 4 once; the corners (and edges) are solved last as a 3x3x3, at most 20)\n"
@@ -994,6 +997,7 @@ int main(int argc, char **argv) {
   bool stagedW = false;  // --stagedwings: the staged wing tables instead of parity fix + 3-cycles
   bool pureW = false;    // --purewings: pure 3-cycles (cycles.txt) instead of 3-cycles relative to the frame
   int w3Beam = 8;
+  bool seqW = false;  // --wingorder seq
   std::string mkOut, expandOut;
   const std::string home = getenv("HOME") ? getenv("HOME") : ".";
   std::string cacheDir = home + "/.cache/certsolve", root = defaultCertDir(argv[0]);
@@ -1017,6 +1021,7 @@ int main(int argc, char **argv) {
     else if (a == "--bound") bound = true;
     else if (a == "--stagedwings") stagedW = true;
     else if (a == "--purewings") pureW = true;
+    else if (a == "--wingorder") { need(1); std::string v = argv[++i]; if (v == "seq") seqW = true; else if (v == "inter") seqW = false; else { fprintf(stderr, "--wingorder: seq or inter\n"); return 1; } }
     else if (a == "--wingbeam") need(1), w3Beam = std::max(1, atoi(argv[++i]));
     else if (a == "--ud") need(1), XUD = atoi(argv[++i]);
     else if (a == "--ax") need(1), XAX = atoi(argv[++i]);
@@ -1192,6 +1197,9 @@ int main(int argc, char **argv) {
   struct W3 { int dst[24], G[24]; std::vector<cc::Mv> mv; };  // dst: wing permutation W; G: its outer turns alone
   std::vector<W3> w3;
   int w3Max = 0;
+  // the lines for interleaved relative wings: 3-cycles and multi-cycle cores, sorted by moves per unit of need
+  struct WL { int8_t R[24]; int len, needR; double ratio; std::vector<cc::Mv> mv; };
+  std::vector<WL> wl;
   int phiD[24], phiM[24], phiW[24], phiWinv[24];
   const int nW = My, nD = My, nM = odd ? My : 0;  // orbits: wing depths 2..My+1, diagonal depths 2..My+1, mid depths 2..My+1
   const Ctr cRestLoad = ctrNow();
@@ -1267,6 +1275,55 @@ int main(int argc, char **argv) {
       }
       std::map<int, long> h;
       for (auto &a : w3) { h[a.mv.size()]++; w3Max = std::max<int>(w3Max, a.mv.size()); }
+      if (relW && !seqW) {
+        auto needR = [](const int8_t *p) {
+          bool sn[24] = {};
+          int odd = 0;
+          for (int k = 0; k < 24; k++) if (!sn[k]) { int l = 0; for (int j = k; !sn[j]; j = p[j]) sn[j] = true, l++; odd += l & 1; }
+          return (24 - odd) / 2;
+        };
+        auto addWL = [&](const std::vector<cc::Mv> &mv) {
+          int W[24], G[24], Gi[24];
+          for (int k = 0; k < 24; k++) W[k] = G[k] = k;
+          for (auto &m : mv) {
+            if (m.depth != 1 && m.depth != 2) return;
+            for (int k = 0; k < 24; k++) W[k] = mw[m.face][m.depth][m.amt][W[k]];
+            if (m.depth == 1) for (int k = 0; k < 24; k++) G[k] = mw[m.face][1][m.amt][G[k]];
+          }
+          for (int k = 0; k < 24; k++) Gi[G[k]] = k;
+          WL x;
+          bool par = false, moved = false;
+          for (int k = 0; k < 24; k++) x.R[k] = Gi[W[k]], moved |= x.R[k] != k;
+          if (!moved) return;
+          { bool sn[24] = {}; int c = 0; for (int k = 0; k < 24; k++) if (!sn[k]) { c++; for (int j = k; !sn[j]; j = x.R[j]) sn[j] = true; } par = (24 - c) & 1; }
+          if (par) return;  // odd relative effects are not used
+          x.len = mv.size(), x.needR = needR(x.R), x.ratio = (double)x.len / x.needR, x.mv = mv;
+          wl.push_back(x);
+        };
+        for (auto &a : w3) addWL(a.mv);
+        std::string cd;
+        const std::string cf = certW + "/relcores.txt";
+        if (!readAll(cf, cd)) { fprintf(stderr, "cannot read %s (--wingorder seq does without it)\n", cf.c_str()); return 1; }
+        std::unordered_set<std::string> seenT;
+        long nc = 0;
+        for (size_t s0 : lineStarts(cd)) {
+          const std::string l = lineAtPos(cd, s0);
+          if (l.empty() || l[0] == '#') continue;
+          std::vector<cc::Mv> mv;
+          if (!cc::parseMoves(l, mv) || mv.empty()) { fprintf(stderr, "%s: bad line\n", cf.c_str()); return 1; }
+          nc++;
+          for (auto &y : gsyms)
+            for (int inv = 0; inv < 2; inv++) {
+              auto m2 = symMoves(y, mv);
+              if (inv) { std::reverse(m2.begin(), m2.end()); for (auto &m : m2) m.amt = 4 - m.amt; }
+              std::string t;
+              for (auto &m : m2) t += cc::mvText(m) + " ";
+              if (seenT.insert(t).second) addWL(m2);
+            }
+        }
+        std::stable_sort(wl.begin(), wl.end(), [](const WL &a, const WL &b) { return a.ratio < b.ratio; });
+        fprintf(stderr, "relative wing lines: %zu (3-cycles %zu, and %ld multi-cycle classes of %s)\n", wl.size(), w3.size(), nc, cf.c_str());
+      }
       fprintf(stderr, "wing 3-cycles from %s: %zu, worst %d; by length:", src.c_str(), w3.size(), w3Max);
       for (auto &[l, n] : h) fprintf(stderr, " %d:%ld", l, n);
       fprintf(stderr, "\n");
@@ -1613,6 +1670,75 @@ int main(int argc, char **argv) {
           for (int k = 0; k < 24; k++) if (!seen[k]) { int len = 0; for (int j = k; !seen[j]; j = p[j]) seen[j] = true, len++; odd += len & 1; }
           return (24 - odd) / 2;
         };
+        if (relW && !seqW) {
+          // interleaved: each step plays, over every unsolved orbit, the line with the fewest moves per unit of need
+          // it removes.  A line acts at frame Fw as Fw^-1 R Fw; with rt = Fw r Fw^-1 the new need is need(R rt).
+          // Every step costs at most w3Max per unit (the 3-cycles are candidates), and it changes only its own
+          // orbit's need, so each orbit still costs at most w3Max x need <= Wb - 5.
+          std::vector<int> n0(My), tot(My, 0);
+          for (int o = 0; o < My; o++) { int r[24]; relOf(o + 2, r); n0[o] = need(r); }
+          while (true) {
+            // per orbit its best line (in parallel over the orbits), then the best orbit
+            struct OB { double sc = 1e9; size_t i = 0; int drop = 0; };
+            std::vector<OB> ob(My);
+            std::vector<std::array<int, 24>> rts(My);
+            std::vector<int> nbs(My);
+            for (int o = 0; o < My; o++) {
+              int r[24];
+              relOf(o + 2, r);
+              nbs[o] = need(r);
+              for (int x = 0; x < 24; x++) rts[o][Fw[x]] = Fw[r[x]];
+            }
+            std::atomic<int> nextO{0};
+            auto scan = [&] {
+              for (int o; (o = nextO.fetch_add(1)) < My;) {
+                if (!nbs[o]) continue;
+                OB b;
+                const int *rt = rts[o].data();
+                for (size_t i = 0; i < wl.size(); i++) {
+                  const auto &L = wl[i];
+                  if (L.ratio >= b.sc) break;
+                  int q[24];
+                  for (int x = 0; x < 24; x++) q[x] = L.R[rt[x]];
+                  const int drop = nbs[o] - need(q);
+                  if (drop < 1) continue;
+                  const double sc = (double)L.len / drop;
+                  if (sc < b.sc) b.sc = sc, b.i = i, b.drop = drop;
+                }
+                ob[o] = b;
+              }
+            };
+            {
+              const int nt = std::max(1, std::min(T, My));
+              std::vector<std::thread> th;
+              for (int t = 1; t < nt; t++) th.emplace_back(scan);
+              scan();
+              for (auto &x : th) x.join();
+            }
+            double best = 1e9;
+            int bo = -1, bdrop = 0;
+            size_t bi = 0;
+            for (int o = 0; o < My; o++) if (nbs[o] && ob[o].sc < best) best = ob[o].sc, bo = o, bi = ob[o].i, bdrop = ob[o].drop;
+            if (bo < 0) break;
+            int r0[24];
+            relOf(bo + 2, r0);
+            const int before = need(r0);
+            const int dep[3] = {0, 1, bo + 2};
+            playW(wl[bi].mv, dep);
+            tot[bo] += wl[bi].len;
+            relOf(bo + 2, r0);
+            if (need(r0) != before - bdrop) die("interleaved wings: a line did not lower its orbit as predicted");
+          }
+          for (int o = 0; o < My; o++) {
+            int rr[24];
+            relOf(o + 2, rr);
+            for (int t = 0; t < 24; t++) if (rr[t] != t) die("wing depth " + std::to_string(o + 2) + ": not solved");
+            cnt[4] += tot[o];
+            if (tot[o] > Wb - 5) fails++;
+            if (detail) printf("cube %d wing %d: need %d, %d moves\n", cu + 1, o + 2, n0[o], tot[o]);
+          }
+          flushSeg();
+        } else
         for (int d = 2; d <= My + 1; d++) {
           const int dep[3] = {0, 1, d};
           // beam over 3-cycles that each lower the number needed by one; cost = moves.  State: the wings' slots and
