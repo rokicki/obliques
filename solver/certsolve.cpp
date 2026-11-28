@@ -950,6 +950,7 @@ static void usage() {
         "    --wingorder o   relative wings: inter (default) plays, over all wing orbits at once, the line with the\n"
         "                    fewest moves per unit of progress (3-cycles of relcycles.txt and the multi-cycle lines of\n"
         "                    relcores.txt); seq solves one orbit at a time with 3-cycles (beam)\n"
+        "    --wingsetup     --wingorder inter: also try every line after one outer turn (slower)\n"
         "    --purewings     wings by parity fix + pure 3-cycles of wing/cycles.txt (W 149, plus 4 once), keeping\n"
         "                    corners and midges, instead of 3-cycles relative to the frame of wing/relcycles.txt\n"
         "                    (W 113, plus 4 once; the corners (and edges) are solved last as a 3x3x3, at most 20)\n"
@@ -998,6 +999,7 @@ int main(int argc, char **argv) {
   bool pureW = false;    // --purewings: pure 3-cycles (cycles.txt) instead of 3-cycles relative to the frame
   int w3Beam = 8;
   bool seqW = false;  // --wingorder seq
+  bool setupW = false;  // --wingsetup: interleaved wings also try each line after one outer turn
   std::string mkOut, expandOut;
   const std::string home = getenv("HOME") ? getenv("HOME") : ".";
   std::string cacheDir = home + "/.cache/certsolve", root = defaultCertDir(argv[0]);
@@ -1021,6 +1023,7 @@ int main(int argc, char **argv) {
     else if (a == "--bound") bound = true;
     else if (a == "--stagedwings") stagedW = true;
     else if (a == "--purewings") pureW = true;
+    else if (a == "--wingsetup") setupW = true;
     else if (a == "--wingorder") { need(1); std::string v = argv[++i]; if (v == "seq") seqW = true; else if (v == "inter") seqW = false; else { fprintf(stderr, "--wingorder: seq or inter\n"); return 1; } }
     else if (a == "--wingbeam") need(1), w3Beam = std::max(1, atoi(argv[++i]));
     else if (a == "--ud") need(1), XUD = atoi(argv[++i]);
@@ -1679,31 +1682,38 @@ int main(int argc, char **argv) {
           for (int o = 0; o < My; o++) { int r[24]; relOf(o + 2, r); n0[o] = need(r); }
           while (true) {
             // per orbit its best line (in parallel over the orbits), then the best orbit
-            struct OB { double sc = 1e9; size_t i = 0; int drop = 0; };
+            // setup h (-1: none, else an outer turn f * 3 + a - 1) changes the frame to H Fw before the line
+            struct OB { double sc = 1e9; size_t i = 0; int drop = 0, h = -1; };
             std::vector<OB> ob(My);
-            std::vector<std::array<int, 24>> rts(My);
+            std::vector<std::array<int, 24>> rs(My);
             std::vector<int> nbs(My);
             for (int o = 0; o < My; o++) {
               int r[24];
               relOf(o + 2, r);
               nbs[o] = need(r);
-              for (int x = 0; x < 24; x++) rts[o][Fw[x]] = Fw[r[x]];
+              for (int x = 0; x < 24; x++) rs[o][x] = r[x];
             }
             std::atomic<int> nextO{0};
+            const int nh = setupW ? 19 : 1;
             auto scan = [&] {
               for (int o; (o = nextO.fetch_add(1)) < My;) {
                 if (!nbs[o]) continue;
                 OB b;
-                const int *rt = rts[o].data();
-                for (size_t i = 0; i < wl.size(); i++) {
-                  const auto &L = wl[i];
-                  if (L.ratio >= b.sc) break;
-                  int q[24];
-                  for (int x = 0; x < 24; x++) q[x] = L.R[rt[x]];
-                  const int drop = nbs[o] - need(q);
-                  if (drop < 1) continue;
-                  const double sc = (double)L.len / drop;
-                  if (sc < b.sc) b.sc = sc, b.i = i, b.drop = drop;
+                for (int h = -1; h < nh - 1; h++) {
+                  int Fh[24], rt[24];
+                  for (int x = 0; x < 24; x++) Fh[x] = h < 0 ? Fw[x] : mw[h / 3][1][h % 3 + 1][Fw[x]];
+                  for (int x = 0; x < 24; x++) rt[Fh[x]] = Fh[rs[o][x]];
+                  const int extra = h < 0 ? 0 : 1;
+                  for (size_t i = 0; i < wl.size(); i++) {
+                    const auto &L = wl[i];
+                    if (L.ratio >= b.sc) break;
+                    int q[24];
+                    for (int x = 0; x < 24; x++) q[x] = L.R[rt[x]];
+                    const int drop = nbs[o] - need(q);
+                    if (drop < 1) continue;
+                    const double sc = (double)(L.len + extra) / drop;
+                    if (sc < b.sc) b.sc = sc, b.i = i, b.drop = drop, b.h = h;
+                  }
                 }
                 ob[o] = b;
               }
@@ -1716,14 +1726,15 @@ int main(int argc, char **argv) {
               for (auto &x : th) x.join();
             }
             double best = 1e9;
-            int bo = -1, bdrop = 0;
+            int bo = -1, bdrop = 0, bh = -1;
             size_t bi = 0;
-            for (int o = 0; o < My; o++) if (nbs[o] && ob[o].sc < best) best = ob[o].sc, bo = o, bi = ob[o].i, bdrop = ob[o].drop;
+            for (int o = 0; o < My; o++) if (nbs[o] && ob[o].sc < best) best = ob[o].sc, bo = o, bi = ob[o].i, bdrop = ob[o].drop, bh = ob[o].h;
             if (bo < 0) break;
             int r0[24];
             relOf(bo + 2, r0);
             const int before = need(r0);
             const int dep[3] = {0, 1, bo + 2};
+            if (bh >= 0) { playW({{bh / 3, 1, bh % 3 + 1}}, dep); tot[bo]++; }
             playW(wl[bi].mv, dep);
             tot[bo] += wl[bi].len;
             relOf(bo + 2, r0);

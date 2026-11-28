@@ -83,7 +83,8 @@ All orbits share the frame, so certsolve works on them together: each step plays
 the line that removes the most need per move, from the 3-cycles and from `wing/relcores.txt` (1,061 classes,
 under symmetry, of 5- to 7-move lines with larger relative effects: double 3-cycles, 5-cycles, 7-cycles, ...).
 Every step still costs at most 9 moves per unit of need and touches only its own orbit's need, so the bound
-stands.  Typical: about 46 moves per orbit at n = 20 (one orbit at a time with 3-cycles only, `--wingorder seq`:
+stands.  Typical: about 46 moves per orbit at n = 20 (43 with `--wingsetup`, which also tries each line after
+one outer turn, about 13x slower; one orbit at a time with 3-cycles only, `--wingorder seq`:
 about 57; pure 3-cycles: about 90).
 `certsolve --purewings` keeps corners and midges in place throughout (pure 3-cycles of `wing/cycles.txt`,
 at most 12 moves: W = 149), `--stagedwings` uses the older staged method (W = 162).  `wing3check --relative`
