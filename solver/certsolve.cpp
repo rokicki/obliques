@@ -10,11 +10,14 @@
 // rows[y-1][x-1].  A certificate line acts on xorbits (1,2)/(2,1) with layer depths 1..3; for the
 // chiral pair (a,b)/(b,a) its depths 2 and 3 become a+1 and b+1.  Order: 1ud then 2ud
 // for every pair (other obliques keep their U and D faces), then 3ax then 4op for every pair (other
-// obliques keep their colours).  Then mids, diagonals, corners (and midges), and the wing orbits.
-// Wings (default): one parity fix S D2 S D2 S D2 S D2 S for all odd wing orbits at once (S = dF for each
-// such depth d; 4 + 5 per odd orbit), then each orbit by at most 12 three-cycles from wing/cycles.txt
-// (a beam search over sequences of 3-cycles that each lower (24 - #odd cycles)/2 by one): W = 149 per
-// orbit plus 4 once.  --stagedwings: the four staged wing tables of wing/actions.txt (W = 162).
+// obliques keep their colours).  Then mids, diagonals, the wing orbits, and last the corners (and edges).
+// Wings (default): solved relative to the frame of corners, midges and the other wing orbits, which only outer
+// turns move.  One parity fix S D2 S D2 S D2 S D2 S for all odd wing orbits at once (S = dF for each such depth d;
+// 4 + 5 per odd orbit), then each orbit by at most 12 relative 3-cycles from wing/relcycles.txt (a beam search
+// over sequences of 3-cycles that each lower (24 - #odd cycles)/2 by one): W = 113 per orbit plus 4 once; then
+// one two-phase 3x3x3 solve (at most 20) of corners and edges (midges on odd n; on even n the virtual frame
+// edges, which the paired wings now form).  --purewings: pure 3-cycles of wing/cycles.txt keeping corners and
+// midges (W = 149, corners solved before the wings); --stagedwings: the staged wing tables (W = 162).
 //
 // Default: every stage plays its table line (the plain sum, P <= 80).  --bound: at each boundary
 // (1ud/2ud and 3ax/4op) the first stage's solution is chosen as the boundary finders choose theirs
@@ -944,8 +947,10 @@ static void usage() {
         "    --base f        --bound: algorithm pool, repeatable (default: pair3, p8s10, p9, eg8 and c12x.cls\n"
         "                    in pools/ beside the directory holding certsolve, beside certsolve, else here)\n"
         "    --wingbeam b    wings: beam width over the 3-cycle sequences (default 8; 1 = greedy)\n"
-        "    --stagedwings   wings by the four staged tables of wing/actions.txt (W 162) instead of the\n"
-        "                    parity fix + 3-cycles of wing/cycles.txt (W 149, plus 4 once)\n"
+        "    --purewings     wings by parity fix + pure 3-cycles of wing/cycles.txt (W 149, plus 4 once), keeping\n"
+        "                    corners and midges, instead of 3-cycles relative to the frame of wing/relcycles.txt\n"
+        "                    (W 113, plus 4 once; the corners (and edges) are solved last as a 3x3x3, at most 20)\n"
+        "    --stagedwings   wings by the four staged tables of wing/actions.txt (W 162)\n"
         "    --obliques      solve the oblique orbits only\n"
         "    --solvedobl     testing: start with the oblique orbits solved\n"
         "    -t n            threads (default: all cores)\n"
@@ -987,6 +992,7 @@ int main(int argc, char **argv) {
   int mkK = -1, mkC = 4, colAct = 6;
   bool mkRelaxed = false;
   bool stagedW = false;  // --stagedwings: the staged wing tables instead of parity fix + 3-cycles
+  bool pureW = false;    // --purewings: pure 3-cycles (cycles.txt) instead of 3-cycles relative to the frame
   int w3Beam = 8;
   std::string mkOut, expandOut;
   const std::string home = getenv("HOME") ? getenv("HOME") : ".";
@@ -1010,6 +1016,7 @@ int main(int argc, char **argv) {
     else if (a == "--timing") timing = true;
     else if (a == "--bound") bound = true;
     else if (a == "--stagedwings") stagedW = true;
+    else if (a == "--purewings") pureW = true;
     else if (a == "--wingbeam") need(1), w3Beam = std::max(1, atoi(argv[++i]));
     else if (a == "--ud") need(1), XUD = atoi(argv[++i]);
     else if (a == "--ax") need(1), XAX = atoi(argv[++i]);
@@ -1033,6 +1040,7 @@ int main(int argc, char **argv) {
   }
   if (!N && (!expandOut.empty() || mkK >= 0)) N = 6;  // certificate building needs no cube size
   if (N < 6) { usage(); return 1; }
+  const bool relW = !stagedW && !pureW;  // wings relative to the frame; corners (and edges) solved last
   if (autoLen) scr = 50L * N;
   if (readScramble + readFacelets + (scr > 0) > 1) { fprintf(stderr, "use at most one of -i, -f, -r and -R\n"); return 2; }
   if ((readScramble || readFacelets) && CUBES != 1) { fprintf(stderr, "-M is for random cubes, not with -i or -f\n"); return 2; }
@@ -1181,7 +1189,7 @@ int main(int argc, char **argv) {
   Orb24 diagO, midO;
   ColStage diag[3], mid[2];
   WingStage wing[4];
-  struct W3 { int dst[24]; std::vector<cc::Mv> mv; };
+  struct W3 { int dst[24], G[24]; std::vector<cc::Mv> mv; };  // dst: wing permutation W; G: its outer turns alone
   std::vector<W3> w3;
   int w3Max = 0;
   int phiD[24], phiM[24], phiW[24], phiWinv[24];
@@ -1219,9 +1227,10 @@ int main(int argc, char **argv) {
       for (int s = 0; s < 4; s++) if (!wing[s].build(wsub[s], T)) return 1;
       fprintf(stderr, "wing tables rebuilt from %zu algorithms: worst %d + %d + %d + %d (%.0fs)\n", wingActs.size(), wing[0].longest, wing[1].longest, wing[2].longest, wing[3].longest, now() - tw);
     } else {
-      // the 3-cycle lines: wing/cycles.txt (checked by wing3check), one line per 3-cycle of the 24 wings.
-      // Only the orbit's wings are tracked here (the side effects are wing3check's job), but a line whose outer turns alone
-      // move the orbit's wings is refused.
+      // the 3-cycle lines (checked by wing3check), one line per 3-cycle of the 24 wings: wing/relcycles.txt, whose
+      // relative effect R = G^-1 W on the wings (relative to the frame that the outer turns move) is a 3-cycle, or with
+      // --purewings wing/cycles.txt (G fixes every wing, R = W).  Only the orbit's wings are tracked here (the side
+      // effects are wing3check's job).
       std::unordered_map<std::string, size_t> idx;
       auto add = [&](std::vector<cc::Mv> mv) {
         int dst[24], outer[24];
@@ -1231,16 +1240,17 @@ int main(int argc, char **argv) {
           for (int k = 0; k < 24; k++) dst[k] = mw[m.face][m.depth][m.amt][dst[k]];
           if (m.depth == 1) for (int k = 0; k < 24; k++) outer[k] = mw[m.face][1][m.amt][outer[k]];
         }
-        int moved = 0;
-        for (int k = 0; k < 24; k++) moved += dst[k] != k;
+        int oi[24], R[24], moved = 0;
+        for (int k = 0; k < 24; k++) oi[outer[k]] = k;
+        for (int k = 0; k < 24; k++) R[k] = oi[dst[k]], moved += R[k] != k;
         if (moved != 3) return;
-        for (int k = 0; k < 24; k++) if (outer[k] != k) { fprintf(stderr, "wing 3-cycles: a line whose outer turns move wings: skipped\n"); return; }
-        const std::string key((const char *)dst, sizeof dst);
+        if (pureW) for (int k = 0; k < 24; k++) if (outer[k] != k) { fprintf(stderr, "wing 3-cycles: a line whose outer turns move wings: skipped\n"); return; }
+        const std::string key((const char *)R, sizeof R);
         auto it = idx.find(key);
-        if (it == idx.end()) { idx[key] = w3.size(); W3 a; memcpy(a.dst, dst, sizeof dst); a.mv = mv; w3.push_back(a); }
+        if (it == idx.end()) { idx[key] = w3.size(); W3 a; memcpy(a.dst, dst, sizeof dst); memcpy(a.G, outer, sizeof outer); a.mv = mv; w3.push_back(a); }
         else if (w3[it->second].mv.size() > mv.size()) w3[it->second].mv = mv;
       };
-      const std::string src = certW + "/cycles.txt";
+      const std::string src = certW + (pureW ? "/cycles.txt" : "/relcycles.txt");
       {
         std::string data;
         if (!readAll(src, data)) { fprintf(stderr, "cannot read %s\n", src.c_str()); return 1; }
@@ -1249,11 +1259,11 @@ int main(int argc, char **argv) {
           const std::string l = lineAtPos(data, s0);
           if (l.empty() || l[0] == '#') continue;
           std::vector<cc::Mv> mv;
-          if (!cc::parseMoves(l, mv) || mv.empty()) { fprintf(stderr, "wing/cycles.txt: bad line\n"); return 1; }
+          if (!cc::parseMoves(l, mv) || mv.empty()) { fprintf(stderr, "%s: bad line\n", src.c_str()); return 1; }
           add(mv);
           lines++;
         }
-        if (lines != (long)w3.size()) { fprintf(stderr, "wing/cycles.txt: %ld lines but %zu distinct 3-cycles\n", lines, w3.size()); return 1; }
+        if (lines != (long)w3.size()) { fprintf(stderr, "%s: %ld lines but %zu distinct 3-cycles\n", src.c_str(), lines, w3.size()); return 1; }
       }
       std::map<int, long> h;
       for (auto &a : w3) { h[a.mv.size()]++; w3Max = std::max<int>(w3Max, a.mv.size()); }
@@ -1272,9 +1282,9 @@ int main(int argc, char **argv) {
     for (int k = 0; k < 24; k++) phiWinv[phiW[k]] = k;
     if (!t3::init()) return 1;
     const double tc = now();
-    if (odd) t3::buildTwoPhase();
+    if (odd || relW) t3::buildTwoPhase();
     else t3::buildCorners(T);
-    fprintf(stderr, "%s (%.0fs)\n", odd ? "two-phase tables built" : "corner table built", now() - tc);
+    fprintf(stderr, "%s (%.0fs)\n", odd || relW ? "two-phase tables built" : "corner table built", now() - tc);
   }
 
   // layout self-tests on this N: random certificate-depth sequences on the cube against the simulations
@@ -1331,7 +1341,7 @@ int main(int argc, char **argv) {
   }
   tLoadRest.add(cRestLoad, ctrNow());
   const int Pb = bound ? XUD + XAX : 80;
-  int Mb = 0, Db = 0, Wb = 0, Cb = odd ? 20 : t3::cornerMax;
+  int Mb = 0, Db = 0, Wb = 0, Cb = odd || relW ? 20 : t3::cornerMax;
   if (!oblOnly) {
     for (int s = 0; s < 3; s++) Db += diag[s].worst;
     if (odd) for (int s = 0; s < 2; s++) Mb += mid[s].worst;
@@ -1342,7 +1352,7 @@ int main(int argc, char **argv) {
   printf("# N=%d: %zu oblique pairs%s; mode %s\n", N, pairs.size(), solvedObl ? " (started solved: --solvedobl)" : "", bound ? "boundary choice" : "table lines (plain sum)");
   if (bound) printf("# bounds: 1ud + 2ud <= %d, 3ax + 4op <= %d; actions of at most %d moves, slack %d, deep %d (second action at most %d)\n", XUD, XAX, C, SL, DEEP, DP);
   if (!oblOnly)
-    printf("# per orbit: oblique pair %d, mid %d, diagonal %d, wing %d; corners%s %d; %d mid, %d diagonal, %d wing orbits; whole-cube bound %ld\n", Pb, Mb, Db, Wb, odd ? " and midges" : "", Cb, nM, nD, nW,
+    printf("# per orbit: oblique pair %d, mid %d, diagonal %d, wing %d; corners%s %d; %d mid, %d diagonal, %d wing orbits; whole-cube bound %ld\n", Pb, Mb, Db, Wb, odd ? " and midges" : relW ? " and edges" : "", Cb, nM, nD, nW,
            polyBound);
   fflush(stdout);
 
@@ -1517,8 +1527,8 @@ int main(int argc, char **argv) {
           for (int j = 0; j < 24; j++) if (X[j] != j / 4) die("centre orbit (" + std::to_string(x) + "," + std::to_string(y) + ") not solved after the centre stages");
         }
       for (int f = 0; f < 6; f++) if (cube.ccs[f] != f) die("face centres moved");
-      // corners (and midges)
-      {
+      // corners (and midges); with relative wings after the wings, as a 3x3x3 with the frame's edges
+      if (!relW) {
         t3::Cubie s;
         if (!t3::fromTC(cube.tc, odd, s)) die("cannot read the corners" + std::string(odd ? " and midges" : ""));
         int tw = 0, fl = 0;
@@ -1541,52 +1551,93 @@ int main(int argc, char **argv) {
       }
       // wings
       if (!stagedW) {
-        // bulk parity fix: S D2 S D2 S D2 S D2 S, S = a quarter turn of slice dF for every odd orbit d
+        // the frame: corners, midges and the other wing orbits, which only outer turns move.  Fw[x] = the wing slot
+        // (certificate numbering) of frame position x, Vc = the frame as a 3x3x3 position (edges: the midges on odd
+        // n, virtual edges with the corners' permutation parity on even n).  With --purewings Fw stays the identity.
+        int Fw[24];
+        for (int k = 0; k < 24; k++) Fw[k] = k;
+        t3::Cubie Vc = t3::ident();
+        auto par = [](const int8_t *p, int n) { int c = 0; for (int i = 0; i < n; i++) for (int j = i + 1; j < n; j++) c += p[j] < p[i]; return c & 1; };
+        if (relW) {
+          if (!t3::fromTC(cube.tc, odd, Vc)) die("cannot read the corners" + std::string(odd ? " and midges" : ""));
+          if (!odd && par(Vc.cp, 8)) std::swap(Vc.ep[0], Vc.ep[1]);
+          t3::TwoPhase tp;
+          std::vector<cc::Mv> P;
+          if (!tp.solve(Vc, P)) die("frame: two-phase solve failed");
+          for (auto it = P.rbegin(); it != P.rend(); ++it)  // Fw = the wing slots of the frame position P^-1 reaches
+            for (int k = 0; k < 24; k++) Fw[k] = mw[it->face][1][4 - it->amt][Fw[k]];
+        }
+        auto outerTrack = [&](int f, int a) {
+          for (int k = 0; k < 24; k++) Fw[k] = mw[f][1][a][Fw[k]];
+          t3::Cubie r;
+          t3::mul(Vc, t3::mvC[f * 3 + a - 1], r);
+          Vc = r;
+        };
+        auto playW = [&](const std::vector<cc::Mv> &mv, const int *dep) {
+          for (auto &m : mv) {
+            dmove({dep[m.depth], (short)m.face, (short)m.amt}, cube);
+            if (m.depth == 1) outerTrack(m.face, m.amt);
+          }
+        };
+        auto relOf = [&](int d, int *r) {  // r[w] = frame position wing w occupies
+          int slot[24], Fi[24];
+          for (int k = 0; k < 24; k++) slot[phiWinv[cube.wingorbits[d - 2].a[phiW[k]]]] = k;
+          for (int k = 0; k < 24; k++) Fi[Fw[k]] = k;
+          for (int k = 0; k < 24; k++) r[k] = Fi[slot[k]];
+        };
         auto parityOdd = [&](int d) {
-          const auto &a = cube.wingorbits[d - 2].a;
+          int r[24];
+          relOf(d, r);
           bool seen[24] = {};
           int cyc = 0;
-          for (int k = 0; k < 24; k++) if (!seen[k]) { cyc++; for (int j = k; !seen[j]; j = a[j]) seen[j] = true; }
+          for (int k = 0; k < 24; k++) if (!seen[k]) { cyc++; for (int j = k; !seen[j]; j = r[j]) seen[j] = true; }
           return (24 - cyc) & 1;
         };
+        // bulk parity fix: S D2 S D2 S D2 S D2 S, S = a quarter turn of slice dF for every odd orbit d
         std::vector<int> X;
         for (int d = 2; d <= My + 1; d++) if (parityOdd(d)) X.push_back(d);
         long pm = 0;
         if (!X.empty()) {
           for (int rep = 0; rep < 5; rep++) {
             for (int d : X) { dmove({d, (short)2, (short)1}, cube); pm++; }
-            if (rep < 4) { dmove({1, (short)5, (short)2}, cube); pm++; }
+            if (rep < 4) { dmove({1, (short)5, (short)2}, cube); outerTrack(5, 2); pm++; }
           }
           for (int d = 2; d <= My + 1; d++) if (parityOdd(d)) die("wing parity fix left an odd orbit");
         }
         cnt[4] += pm;
         if (detail) printf("cube %d wing parity: %zu odd orbits, %ld moves\n", cu + 1, X.size(), pm);
         flushSeg();
+        auto need = [](const int *p) {
+          bool seen[24] = {};
+          int odd = 0;
+          for (int k = 0; k < 24; k++) if (!seen[k]) { int len = 0; for (int j = k; !seen[j]; j = p[j]) seen[j] = true, len++; odd += len & 1; }
+          return (24 - odd) / 2;
+        };
         for (int d = 2; d <= My + 1; d++) {
           const int dep[3] = {0, 1, d};
-          int pinv[24];
-          auto rd = [&] { for (int k = 0; k < 24; k++) pinv[phiWinv[cube.wingorbits[d - 2].a[phiW[k]]]] = k; };
-          rd();
-          auto need = [](const int *p) {
-            bool seen[24] = {};
-            int odd = 0;
-            for (int k = 0; k < 24; k++) if (!seen[k]) { int len = 0; for (int j = k; !seen[j]; j = p[j]) seen[j] = true, len++; odd += len & 1; }
-            return (24 - odd) / 2;
-          };
-          // beam over 3-cycles that each lower the number needed by one; cost = moves
-          struct BN { int p[24]; int cost; std::vector<int> path; };
+          // beam over 3-cycles that each lower the number needed by one; cost = moves.  State: the wings' slots and
+          // the frame; a line with wing permutation W and outer turns G takes them to W slot and G Fw.
+          struct BN { int slot[24], F[24]; int cost; std::vector<int> path; };
+          auto relB = [](const BN &b, int *r) { int Fi[24]; for (int k = 0; k < 24; k++) Fi[b.F[k]] = k; for (int k = 0; k < 24; k++) r[k] = Fi[b.slot[k]]; };
           std::vector<BN> beam(1);
-          memcpy(beam[0].p, pinv, sizeof pinv);
+          for (int k = 0; k < 24; k++) beam[0].slot[phiWinv[cube.wingorbits[d - 2].a[phiW[k]]]] = k;
+          memcpy(beam[0].F, Fw, sizeof Fw);
           beam[0].cost = 0;
-          const int n0 = need(pinv);
+          int r0[24];
+          relB(beam[0], r0);
+          const int n0 = need(r0);
           for (int step = 0; step < n0; step++) {
             std::vector<BN> next;
             for (auto &b : beam) {
-              const int nb = need(b.p);
+              int rb[24];
+              relB(b, rb);
+              const int nb = need(rb);
               for (size_t i = 0; i < w3.size(); i++) {
                 BN c;
-                for (int t = 0; t < 24; t++) c.p[t] = w3[i].dst[b.p[t]];
-                if (need(c.p) != nb - 1) continue;
+                for (int t = 0; t < 24; t++) c.slot[t] = w3[i].dst[b.slot[t]], c.F[t] = w3[i].G[b.F[t]];
+                int rc[24];
+                relB(c, rc);
+                if (need(rc) != nb - 1) continue;
                 c.cost = b.cost + w3[i].mv.size();
                 c.path = b.path;
                 c.path.push_back(i);
@@ -1599,17 +1650,41 @@ int main(int argc, char **argv) {
             std::unordered_set<std::string> seenS;
             for (auto &c : next) {
               if ((int)keep.size() >= w3Beam) break;
-              if (seenS.insert(std::string((const char *)c.p, sizeof c.p)).second) keep.push_back(std::move(c));
+              int rc[24];
+              relB(c, rc);
+              if (seenS.insert(std::string((const char *)rc, sizeof rc)).second) keep.push_back(std::move(c));
             }
             beam = std::move(keep);
           }
           int tot = 0;
-          for (int i : beam[0].path) { playDep(w3[i].mv, dep); tot += w3[i].mv.size(); }
-          rd();
-          for (int t = 0; t < 24; t++) if (pinv[t] != t) die("wing depth " + std::to_string(d) + ": 3-cycles did not solve the orbit");
+          for (int i : beam[0].path) { playW(w3[i].mv, dep); tot += w3[i].mv.size(); }
+          int rr[24];
+          relOf(d, rr);
+          for (int t = 0; t < 24; t++) if (rr[t] != t) die("wing depth " + std::to_string(d) + ": 3-cycles did not solve the orbit");
           cnt[4] += tot;
           if (tot > Wb - 5) fails++;
           if (detail) printf("cube %d wing %d: %d 3-cycles, %d moves\n", cu + 1, d, n0, tot);
+          flushSeg();
+        }
+        if (relW) {
+          // the frame as a 3x3x3: corners from the cube, edges Vc (on odd n they must be the midges)
+          t3::Cubie s;
+          if (!t3::fromTC(cube.tc, odd, s)) die("cannot read the corners" + std::string(odd ? " and midges" : ""));
+          if (odd && (memcmp(s.ep, Vc.ep, 12) || memcmp(s.eo, Vc.eo, 12))) die("frame edges disagree with the midges");
+          memcpy(s.ep, Vc.ep, 12), memcpy(s.eo, Vc.eo, 12);
+          int tw = 0, fl = 0;
+          for (int i = 0; i < 8; i++) tw += s.co[i];
+          for (int i = 0; i < 12; i++) fl += s.eo[i];
+          if (tw % 3 || (fl & 1) || par(s.cp, 8) != par(s.ep, 12)) die("the frame is not a legal 3x3x3 position");
+          std::vector<cc::Mv> P;
+          t3::TwoPhase tp;
+          if (!tp.solve(s, P)) die("corner and edge solve failed");
+          const int dep[2] = {0, 1};
+          playDep(P, dep);
+          for (int k = 0; k < 24; k++) if (cube.tc.corner.a[k] != k / 4 || (odd && cube.tc.edge.a[k] != k / 4)) die("corners not solved");
+          cnt[3] = P.size();
+          if ((int)P.size() > Cb) fails++;
+          if (detail) printf("cube %d %s: %zu\n", cu + 1, odd ? "corners and midges" : "corners and edges", P.size());
           flushSeg();
         }
       } else
@@ -1648,7 +1723,7 @@ int main(int argc, char **argv) {
       const long tot = cnt[0] + cnt[1] + cnt[2] + cnt[3] + cnt[4];
       worstCube = std::max(worstCube, tot);
       if (tot > polyBound) fails++;
-      printf("cube %d solved: obliques %ld + mids %ld + diagonals %ld + %s %ld + wings %ld = %ld moves (bound %ld)\n", cu + 1, cnt[0], cnt[1], cnt[2], odd ? "corners and midges" : "corners", cnt[3], cnt[4], tot, polyBound);
+      printf("cube %d solved: obliques %ld + mids %ld + diagonals %ld + %s %ld + wings %ld = %ld moves (bound %ld)\n", cu + 1, cnt[0], cnt[1], cnt[2], odd ? "corners and midges" : relW ? "corners and edges" : "corners", cnt[3], cnt[4], tot, polyBound);
       if ((long)gRec.size() != tot) die("recorded " + std::to_string(gRec.size()) + " moves, counted " + std::to_string(tot));
       if (verify) {
         // the independent sticker simulator (sim/cube.h): the start state (the scramble replayed, else the

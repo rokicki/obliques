@@ -1,5 +1,23 @@
-Wing orbit certificate.  Default method (2026-11-28): W = 149 per wing orbit, plus 4 once per cube.
-Older staged method (concise form, 2026-11-06): W = 162 = 32 + 32 + 40 + 58 (certsolve --stagedwings).
+Wing orbit certificate.  Default method (2026-11-28): W = 113 per wing orbit relative to the frame, plus 4 once,
+then one 3x3x3 solve of corners and edges (at most 20).  Also: pure 3-cycles W = 149 plus 4 once (certsolve
+--purewings), staged W = 162 (certsolve --stagedwings).
+
+relcycles.txt (default method): 4,048 lines, one for each 3-cycle of an orbit's 24 wings relative to the frame
+(6x6x6 reference, moves of depth 1 and 2; depth 2 = the orbit's slice depth).  The frame is the corners, midges
+and the other wing orbits, which only outer turns move.  For a line with wing permutation W and outer-turn
+permutation G (the line without its slice turns), the relative effect is R = G^-1 W, a 3-cycle.  Each line keeps
+every centre colour-solved, and moves every corner, midge and other-orbit facelet exactly as its outer turns
+alone do.  Lengths 5:864 6:2480 7:248 8:264 9:192, longest 9.  Made by devtools/relwing.cpp in rokicki/orbitsolve:
+the wing algorithms of actions.txt and the twsearch 3-cycle pools, and an exhaustive search of every
+centre-keeping sequence of at most 7 moves starting and ending with a slice turn, all under the 48 symmetries
+and inversion, with leading and trailing outer turns stripped, then one-sided outer setups (a Dijkstra over the
+4,048 3-cycles).
+Method: the parity fix below; then each orbit is an even permutation relative to the frame, solved by at most
+need = (24 - #odd-length cycles)/2 <= 12 lines, each lowering need by one (at a drifted frame F a line acts as
+F^-1 R F, again a 3-cycle, so all 4,048 stay available); then one 3x3x3 solve of the frame (outer turns move it
+as a legal 3x3x3 position; on even n its edges are virtual and start with the corners' permutation parity) puts
+corners, midges and every wing orbit home.  Bound: 5 + 12 x 9 = 113 per orbit, plus 4, plus 20.
+Check: tools/wing3check relcycles.txt --relative (--maxn 12 --maxpar 20): PASS.
 
 cycles.txt (default method): 4,048 lines, one solving sequence for each 3-cycle of the 24 wings of one
 orbit (6x6x6 reference, moves of depth 1 and 2; depth 2 = the orbit's slice depth).  Each keeps every

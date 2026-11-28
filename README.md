@@ -4,15 +4,15 @@
 
 | | even n | odd n |
 |---|---|---|
-| **certified (P = 80)** | 10 n^2 + 36.5 n - 98 | 10 n^2 + 36 n - 174 |
-| **with boundary passes (P = 71)** | (71 n^2 + 346 n - 856) / 8 | (71 n^2 + 360 n - 1527) / 8 |
+| **certified (P = 80)** | 10 n^2 + 18.5 n - 53 | 10 n^2 + 18 n - 120 |
+| **with boundary passes (P = 71)** | (71 n^2 + 202 n - 496) / 8 | (71 n^2 + 216 n - 1095) / 8 |
 
 moves in the single-slice turn metric (SSTM: a quarter or half turn of any one layer counts 1). For small n:
 
 | n | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 16 | 20 | 32 | 64 | 100 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| P = 80 | 208 | 256 | 481 | 568 | 834 | 960 | 1,267 | 1,432 | 1,780 | 3,046 | 4,632 | 11,310 | 43,198 | 103,552 |
-| P = 71 | 208 | 256 | 472 | 559 | 807 | 933 | 1,213 | 1,378 | 1,690 | 2,857 | 4,308 | 10,365 | 39,013 | 92,968 |
+| P = 80 | 181 | 220 | 418 | 496 | 735 | 852 | 1,132 | 1,288 | 1,609 | 2,803 | 4,317 | 10,779 | 42,091 | 101,797 |
+| P = 71 | 181 | 220 | 409 | 487 | 708 | 825 | 1,078 | 1,234 | 1,519 | 2,614 | 3,993 | 9,834 | 37,906 | 91,213 |
 
 To our knowledge these are the first explicit upper bounds for every n from 6 on; see
 [Comparison](#comparison-with-published-bounds).
@@ -47,34 +47,41 @@ interchangeable.
 | 4 | each oblique pair: F vs B and L vs R | 4op: 22 | **P = 80** per pair |
 | 5 | each mid orbit (odd n) | U and D 18, then the side ring 21 | **M = 39** |
 | 6 | each diagonal orbit | D 10, U 16, the side ring 18 | **D = 44** |
-| 7 | corners (even n) / corners and midges (odd n) | one 3x3x3 solve with face turns | **11** / **20** |
-| 8 | the wing orbits (keep every centre, corner and midge, and the other wing orbits) | one parity fix for all odd orbits (4 + 5 per odd orbit), then at most 12 three-cycles of at most 12 moves per orbit | **W = 149**, plus 4 once |
+| 7 | the wing orbits, each solved relative to the frame of corners and edges (which outer turns move as a 3x3x3; centres stay solved) | one parity fix for all odd orbits (4 + 5 per odd orbit), then at most 12 relative 3-cycles of at most 9 moves per orbit | **W = 113**, plus 4 once |
+| 8 | corners and edges (the midges on odd n; the wings, now paired, on even n) | one 3x3x3 solve with face turns | **20** |
 
 The first four phases are the obliques, which make up almost all of the cube for large n. Their algorithms
 are written once for the pair (2, 3) / (3, 2) of a 6x6x6 and work for every pair (p, q) of every n
 (layers 2 and 3 become layers p + 1 and q + 1). Adding up:
 
-- even n: P k(k - 1)/2 + (D + W) k + 11 + 4
+- even n: P k(k - 1)/2 + (D + W) k + 20 + 4
 - odd n: P k(k - 1)/2 + (D + M + W) k + 20 + 4
 
 That gives the polynomials above; centres alone take P k(k - 1)/2 + D k (+ M k), about P n^2 / 8.
 
-### Where 149 comes from: wings by 3-cycles
+### Where 113 comes from: wings by 3-cycles relative to the frame
 
-The wing method has two steps:
+Corners, midges and the other wing orbits are moved only by outer turns, so together they form a **frame**
+that outer turns move as a legal 3x3x3 position.  Outer turns also never move a centre off its face.  So each
+wing orbit only has to be solved relative to the frame; one 3x3x3 solve (at most 20, God's number) at the
+very end brings the frame home, and every wing orbit with it.
 
-1. **Parity fix, once for the whole cube.**  Some wing orbits are odd permutations.  One sequence fixes
-   them all: `S D2 S D2 S D2 S D2 S`, where S turns the slice of every odd orbit a quarter turn (`dF` for
-   each such depth d).  That is 4 + 5 moves per odd orbit.  Each S is a 4-cycle of the orbit, so 5 of them
-   flip its parity, and D2 is even.  Centres come back colour-solved, and corners, midges and the even
-   orbits come back in place.
-2. **Each orbit by 3-cycles.**  An even permutation of the 24 wings needs (24 - number of odd-length
-   cycles)/2 three-cycles, at most 12.  Some 3-cycle always lowers that count by one.  `wing/cycles.txt`
-   gives a line for each of the 4,048 three-cycles, at most 12 moves each.
+1. **Parity fix, once for the whole cube.**  `S D2 S D2 S D2 S D2 S`, where S turns the slice of every odd
+   wing orbit a quarter turn (`dF` for each such depth d): 4 + 5 moves per odd orbit.  Centres come back
+   colour-solved, and everything else comes back in place.
+2. **Each orbit by relative 3-cycles.**  An even permutation of the 24 wings needs (24 - number of odd-length
+   cycles)/2 three-cycles, at most 12, and some 3-cycle always lowers that count by one.  A line's effect
+   relative to the frame is its wing permutation with the outer turns alone undone.  Relative to the frame a
+   commutator needs no undo of its outer part (`2U' R U R' 2U` is a relative 3-cycle in 5 moves), and outer
+   turns in front act as one-sided setups.  `wing/relcycles.txt` gives a line for each of the 4,048 relative
+   3-cycles, at most 9 moves each (5:864 6:2480 7:248 8:264 9:192).
 
-So an orbit takes at most 5 + 12 x 12 = **149** moves, plus 4 once.  The older staged method (4 + 4 + 5 +
-11 wings, 32 + 32 + 40 + 58 = 162) is still available (`certsolve --stagedwings`).  `wing3check` checks
-the lines, their coverage, the lemma for every cycle type and the parity fix on every size up to 20.
+So an orbit takes at most 5 + 12 x 9 = **113** moves, plus 4 once, plus the final 3x3x3 solve (20; on even n
+this replaces the corners-only 11).  Typical: about 57 moves per orbit (pure 3-cycles: about 90).
+`certsolve --purewings` keeps corners and midges in place throughout (pure 3-cycles of `wing/cycles.txt`,
+at most 12 moves: W = 149), `--stagedwings` uses the older staged method (W = 162).  `wing3check --relative`
+checks the lines (relative effect, side effects on every size and depth), their coverage, the lemma for every
+cycle type and the parity fix on every size up to 20.
 
 ### Where 80 comes from
 
@@ -128,7 +135,7 @@ worst cases, and the rule for rebuilding the full tables.
 |---|---|---|
 | `oblique/` | the four oblique pair stages (P = 80), small form: lines not one stage move away from a shorter class (3.9M of 28.9M lines); the full tables are rebuilt by a breadth-first pass | 206 MB |
 | `mid/`, `diagonal/` | the mid and diagonal stages, concise form: a few kept lines; short ones serve as moves of a Dijkstra search that rebuilds every position within the stage worst | 240 KB, 72 KB |
-| `wing/` | `cycles.txt`: one line per 3-cycle of an orbit's 24 wings (4,048, at most 12 moves; the default wing method); `actions.txt`: the wing algorithms (5,332, under symmetry) for the staged method, rebuilt by a Dijkstra search over each wing stage | 101 KB + 144 KB |
+| `wing/` | `relcycles.txt`: one line per 3-cycle relative to the frame (4,048, at most 9 moves; the default wing method); `cycles.txt`: one line per pure 3-cycle (at most 12; `--purewings`); `actions.txt`: the wing algorithms (5,332, under symmetry) for the staged method | 73 KB + 101 KB + 144 KB |
 
 Corners (11, even n) and corners plus midges (20, odd n) need no certificate: they are the 3x3x3 corner
 group's diameter (a full breadth-first search) and God's number for the 3x3x3.
@@ -151,12 +158,12 @@ bin/certsolve 10 -M 5 --seed 1           # 10x10x10: five random positions, aggr
 bin/certsolve 10 --bound -M 5            # with boundary alternatives (budgets UD 33 + AX 39; --ax 38 for P = 71)
 bin/certsolve 9 -R -o --verify           # a 450-move scramble; write the solution, check it independently
 bin/certsolve 12 -i -o < scramble.txt    # scramble moves from stdin (-f: a Kociemba facelet string)
-bin/certsolve 10 --stagedwings          # the older staged wing method (W = 162)
+bin/certsolve 10 --purewings            # wings by pure 3-cycles, corners kept (W = 149); --stagedwings: W = 162
 bin/certsolve --expand full              # write the four oblique stages in full (1.5 GB) to full/stages
 ```
 
 With `-o`, every line of moves starts with a space and holds one set solved at once: an oblique pair's
-first or second half, a mid, diagonal or wing orbit, the corners, or the wing parity fix. In order, the lines are the whole
+first or second half, a mid, diagonal or wing orbit, the wing parity fix, or the final corners and edges. In order, the lines are the whole
 solution; `-d` labels each with its stage lengths. `--verify` replays the scramble and the solution on
 an independent sticker simulator (`solver/sim`). On odd n a scramble may turn the face centres; certsolve then
 names each colour by the face its centre is on, so solved means every face one colour.
@@ -204,7 +211,7 @@ same way but take much longer (AX 38: about 3 days of search and 10.6 hours of c
 | `udindcheck.py`, `axindcheck.py` | independent checks of the same, from twsearch puzzle files only (use pypy) |
 | `pairdepth` | the pair sequences work for every pair (p, q) |
 | `diagcheck`, `midcheck`, `wingcheck` | check diagonal, mid and wing stage lines on every size and depth (their coverage check needs the full forms, which are not included; certsolve rebuilds them in memory) |
-| `wing3check` | check the 3-cycle wing method: `cycles.txt` lines (side effects on every size and depth), all 4,048 three-cycles, at most 12 per orbit, and the parity fix |
+| `wing3check` | check the 3-cycle wing methods: `relcycles.txt` (`--relative`) or `cycles.txt` lines (side effects on every size and depth), all 4,048 three-cycles, at most 12 per orbit, and the parity fix |
 | `boundx`, `boundcheck` | UD boundary search and check (CPU) |
 | `axbx`, `axbcheck` | 3ax/4op boundary search and check (CPU) |
 | `gpuboundx`, `gpubound`, `gpuaxbx`, `gpuaxbcheck` | the same on the GPU |
@@ -219,9 +226,9 @@ same way but take much longer (AX 38: about 3 days of search and 10.6 hours of c
 
 | n | best published upper bound | ours, P = 80 | ours, P = 71 |
 |---|---|---|---|
-| 4 | 53 SSTM (Shuang Chen, 2015) [1][2] | 208 | 208 |
-| 5 | 130 OBTM, so <= 260 SSTM (Speedsolving forum, 2018) [3] | 256 | 256 |
-| 6 and up | none found; lower bounds only (6x6x6: 72, 7x7x7: 95) [1][4] | 481, 568, ... | 472, 559, ... |
+| 4 | 53 SSTM (Shuang Chen, 2015) [1][2] | 181 | 181 |
+| 5 | 130 OBTM, so <= 260 SSTM (Speedsolving forum, 2018) [3] | 220 | 220 |
+| 6 and up | none found; lower bounds only (6x6x6: 72, 7x7x7: 95) [1][4] | 418, 496, ... | 409, 487, ... |
 | large n | Theta(n^2 / log n), constants not given [5] | ~10 n^2 | ~8.9 n^2 |
 
 For the 4x4x4 and 5x5x5, whole-cube reduction searches do far better than orbit-by-orbit solving.

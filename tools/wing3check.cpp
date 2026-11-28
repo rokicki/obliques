@@ -20,7 +20,17 @@
 //      every centre facelet keeps its colour, corners and middle edges stay, the wing orbits outside X stay,
 //      and every orbit in X gets an odd permutation.  It is 4 + 5|X| moves.
 //
-//   wing3check FILE [--maxn N (default 12, checks 1)] [--maxpar N (default 20, check 4)]
+// --relative (certificate/wing/relcycles.txt; certsolve's default wing method): the wings are solved relative to the
+// frame of corners, midges and the other wing orbits, which only outer turns move.  For a line with wing permutation
+// W and outer-turn permutation G (the line with its slice turns deleted), its relative effect is R = G^-1 W.  Check 1
+// then requires, in place of "stays in place", that every corner, middle edge and other-depth wing facelet ends
+// where the outer turns alone take it (the frame), and the 3-cycle of checks 1-3 is R.  Argument: outer turns move
+// the frame as a legal 3x3x3 position and never take a centre off its face, so after each orbit is solved relative to
+// the frame (at a drifted frame F a line with relative effect R acts as F^-1 R F, again a 3-cycle, so all 4048 are
+// still available), one 3x3x3 solve of the frame (at most 20 face turns, God's number) solves corners, midges and
+// every wing orbit at once.  On even n the frame's edges are virtual and start with the corners' permutation parity.
+//
+//   wing3check FILE [--relative] [--maxn N (default 12, checks 1)] [--maxpar N (default 20, check 4)]
 #include "certcube.h"
 #include <algorithm>
 #include <chrono>
@@ -62,15 +72,18 @@ struct Run {
     wingAt.assign(C.pos.size(), -1);
     for (int k = 0; k < 24; k++) wingAt[wf[k]] = k;
   }
-  bool check(const std::vector<cc::Mv> &mv, const int *ref) const {
-    std::vector<cc::Mv> m2 = mv;
+  // ref: the reference wing permutation W (dst form); relative: frame facelets must follow the outer turns alone
+  bool check(const std::vector<cc::Mv> &mv, const int *ref, bool relative) const {
+    std::vector<cc::Mv> m2 = mv, outer;
     for (auto &m : m2) if (m.depth == 2) m.depth = d;
-    std::vector<int> a(C.pos.size());
-    for (size_t i = 0; i < a.size(); i++) a[i] = i;
+    for (auto &m : m2) if (m.depth == 1) outer.push_back(m);
+    std::vector<int> a(C.pos.size()), g(C.pos.size());
+    for (size_t i = 0; i < a.size(); i++) a[i] = g[i] = i;
     play(C, m2, a);
+    if (relative) play(C, outer, g);
     for (size_t j = 0; j < a.size(); j++) {
       if (cls[j] == 0) { if (C.faceOf[a[j]] != C.faceOf[j]) return false; }
-      else if (cls[j] != 2 + d) { if (a[j] != (int)j) return false; }
+      else if (cls[j] != 2 + d) { if (a[j] != g[j]) return false; }
     }
     for (int k = 0; k < 24; k++) if (wingAt[a[wf[ref[k]]]] != k) return false;
     return true;
@@ -95,16 +108,18 @@ int main(int argc, char **argv) {
   for (int i = 0; i < argc; i++) printf(" %s", argv[i]);
   printf("\n");
   int maxN = 12, maxPar = 20;
+  bool relative = false;
   std::string path;
   for (int i = 1; i < argc; i++) {
     std::string o = argv[i];
     if (o == "--maxn" && i + 1 < argc) maxN = atoi(argv[++i]);
     else if (o == "--maxpar" && i + 1 < argc) maxPar = atoi(argv[++i]);
+    else if (o == "--relative") relative = true;
     else if (o[0] == '-') { fprintf(stderr, "unknown option %s\n", o.c_str()); return 1; }
     else if (path.empty()) path = o;
     else { fprintf(stderr, "one file only\n"); return 1; }
   }
-  if (path.empty()) { fprintf(stderr, "usage: wing3check FILE [--maxn N] [--maxpar N]\n"); return 1; }
+  if (path.empty()) { fprintf(stderr, "usage: wing3check FILE [--relative] [--maxn N] [--maxpar N]\n"); return 1; }
   if (maxN < 6) { fprintf(stderr, "--maxn must be at least 6\n"); return 1; }
   const double t0 = now();
   bool ok = true;
@@ -145,16 +160,21 @@ int main(int argc, char **argv) {
     bool good = cc::parseMoves(l, mv) && !mv.empty();
     for (auto &m : mv) good &= m.depth == 1 || m.depth == 2;
     if (!good) { if (bad++ < 5) printf("  bad line: %s\n", l.c_str()); continue; }
-    std::vector<int> P(24);
-    for (int k = 0; k < 24; k++) P[k] = k;
-    for (auto &m : mv) for (int k = 0; k < 24; k++) P[k] = mw[m.face][m.depth][m.amt][P[k]];
+    std::vector<int> W(24), G(24), Gi(24), P(24);
+    for (int k = 0; k < 24; k++) W[k] = G[k] = k;
+    for (auto &m : mv) {
+      for (int k = 0; k < 24; k++) W[k] = mw[m.face][m.depth][m.amt][W[k]];
+      if (m.depth == 1) for (int k = 0; k < 24; k++) G[k] = mw[m.face][1][m.amt][G[k]];
+    }
+    for (int k = 0; k < 24; k++) Gi[G[k]] = k;
+    for (int k = 0; k < 24; k++) P[k] = relative ? Gi[W[k]] : W[k];  // the 3-cycle to check: R or W
     int moved = 0;
     for (int k = 0; k < 24; k++) moved += P[k] != k;
     int cl = 0;  // a 3-cycle: three moved wings in one cycle
     for (int k = 0; k < 24; k++) if (P[k] != k) { cl = 1; for (int j = P[k]; j != k; j = P[j]) cl++; break; }
     if (moved != 3 || cl != 3) { if (notCyc++ < 5) printf("  not a 3-cycle: %s\n", l.c_str()); continue; }
     for (auto &R : runs)
-      if (!R.check(mv, P.data())) { if (side++ < 5) printf("  side effect on %dx%dx%d depth %d: %s\n", R.N, R.N, R.N, R.d, l.c_str()); good = false; break; }
+      if (!R.check(mv, W.data(), relative)) { if (side++ < 5) printf("  side effect on %dx%dx%d depth %d: %s\n", R.N, R.N, R.N, R.d, l.c_str()); good = false; break; }
     if (!good) continue;
     const int len = mv.size();
     auto it = cyc.find(P);
@@ -253,7 +273,12 @@ int main(int argc, char **argv) {
     printf("4. parity fix: %ld (size, orbit set) cases on N 4..%d, %ld fail\n", cases, maxPar, fails);
     ok &= fails == 0;
   }
-  printf("%s: every wing orbit is solved in at most 5 + 12 x %d = %d moves, plus 4 once, keeping centres colour-solved and everything outside the orbit "
-         "in place (%.0fs)\n", ok ? "PASS" : "FAIL", longest, 5 + 12 * longest, now() - t0);
+  if (relative)
+    printf("%s: every wing orbit is solved relative to the frame in at most 5 + 12 x %d = %d moves, plus 4 once, keeping centres colour-solved and "
+           "moving everything else outside the orbit only as the outer turns do; then one 3x3x3 solve of the frame, at most 20 (%.0fs)\n",
+           ok ? "PASS" : "FAIL", longest, 5 + 12 * longest, now() - t0);
+  else
+    printf("%s: every wing orbit is solved in at most 5 + 12 x %d = %d moves, plus 4 once, keeping centres colour-solved and everything outside the orbit "
+           "in place (%.0fs)\n", ok ? "PASS" : "FAIL", longest, 5 + 12 * longest, now() - t0);
   return ok ? 0 : 1;
 }
