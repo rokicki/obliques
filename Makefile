@@ -3,7 +3,7 @@ CXX ?= c++
 CXXFLAGS ?= -O3 -std=c++20 -march=native -pthread -Wall
 BIN = bin
 BROB = $(addprefix solver/brob/,xcube.cpp facelets.cpp util.cpp cornersolver.cpp wingsolver.cpp)
-CPU = certcheck axcheck diagcheck midcheck wingcheck wing3check pairdepth boundcheck axbcheck boundx axbx axbound opbound \
+CPU = certcheck axcheck diagcheck midcheck wingcheck wing3check wingpaircheck pairdepth boundcheck axbcheck boundx axbx axbound opbound \
       certextend certimprove certmerge colconcise cornerbfs
 GPU = gpubound gpuaxbcheck gpuboundx gpuaxbx
 

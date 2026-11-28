@@ -14,7 +14,9 @@
 // Wings (default): solved relative to the frame of corners, midges and the other wing orbits, which only outer
 // turns move.  One parity fix S D2 S D2 S D2 S D2 S for all odd wing orbits at once (S = dF for each such depth d;
 // 4 + 5 per odd orbit), then each orbit by at most 12 relative 3-cycles from wing/relcycles.txt (a beam search
-// over sequences of 3-cycles that each lower (24 - #odd cycles)/2 by one): W = 113 per orbit plus 4 once; then
+// over sequences of 3-cycles that each lower (24 - #odd cycles)/2 by one; by default the orbits interleave, and
+// when every orbit needs a 9-move 3-cycle a pair line of wing/relpairs.txt lowers two at once): W = 107 per orbit
+// plus 10 once (--wingorder seq: 113 plus 4); then
 // one two-phase 3x3x3 solve (at most 20) of corners and edges (midges on odd n; on even n the virtual frame
 // edges, which the paired wings now form).  --purewings: pure 3-cycles of wing/cycles.txt keeping corners and
 // midges (W = 149, corners solved before the wings); --stagedwings: the staged wing tables (W = 162).
@@ -949,11 +951,13 @@ static void usage() {
         "    --wingbeam b    wings, --wingorder seq: beam width over the 3-cycle sequences (default 8; 1 = greedy)\n"
         "    --wingorder o   relative wings: inter (default) plays, over all wing orbits at once, the line with the\n"
         "                    fewest moves per unit of progress (3-cycles of relcycles.txt and the multi-cycle lines of\n"
-        "                    relcores.txt); seq solves one orbit at a time with 3-cycles (beam)\n"
+        "                    relcores.txt), and a pair line of relpairs.txt when every orbit needs a 9-move\n"
+        "                    3-cycle (W 107 + 10 once); seq solves one orbit at a time with 3-cycles (beam, W 113)\n"
         "    --wingsetup     --wingorder inter: also try every line after one outer turn (slower)\n"
+        "    --wingpairtest  test: take a pair line (relpairs.txt) whenever one fits, to exercise them; voids the bound\n"
         "    --purewings     wings by parity fix + pure 3-cycles of wing/cycles.txt (W 149, plus 4 once), keeping\n"
         "                    corners and midges, instead of 3-cycles relative to the frame of wing/relcycles.txt\n"
-        "                    (W 113, plus 4 once; the corners (and edges) are solved last as a 3x3x3, at most 20)\n"
+        "                    (W 107, plus 10 once; the corners (and edges) are solved last as a 3x3x3, at most 20)\n"
         "    --stagedwings   wings by the four staged tables of wing/actions.txt (W 162)\n"
         "    --obliques      solve the oblique orbits only\n"
         "    --solvedobl     testing: start with the oblique orbits solved\n"
@@ -999,7 +1003,8 @@ int main(int argc, char **argv) {
   bool pureW = false;    // --purewings: pure 3-cycles (cycles.txt) instead of 3-cycles relative to the frame
   int w3Beam = 8;
   bool seqW = false;  // --wingorder seq
-  bool setupW = false;  // --wingsetup: interleaved wings also try each line after one outer turn
+  bool setupW = false;
+  bool pairTestW = false;  // --wingpairtest: take a pair step whenever one exists (exercises relpairs.txt; no bound)  // --wingsetup: interleaved wings also try each line after one outer turn
   std::string mkOut, expandOut;
   const std::string home = getenv("HOME") ? getenv("HOME") : ".";
   std::string cacheDir = home + "/.cache/certsolve", root = defaultCertDir(argv[0]);
@@ -1024,6 +1029,7 @@ int main(int argc, char **argv) {
     else if (a == "--stagedwings") stagedW = true;
     else if (a == "--purewings") pureW = true;
     else if (a == "--wingsetup") setupW = true;
+    else if (a == "--wingpairtest") pairTestW = true;
     else if (a == "--wingorder") { need(1); std::string v = argv[++i]; if (v == "seq") seqW = true; else if (v == "inter") seqW = false; else { fprintf(stderr, "--wingorder: seq or inter\n"); return 1; } }
     else if (a == "--wingbeam") need(1), w3Beam = std::max(1, atoi(argv[++i]));
     else if (a == "--ud") need(1), XUD = atoi(argv[++i]);
@@ -1203,6 +1209,10 @@ int main(int argc, char **argv) {
   // the lines for interleaved relative wings: 3-cycles and multi-cycle cores, sorted by moves per unit of need
   struct WL { int8_t R[24]; int len, needR; double ratio; std::vector<cc::Mv> mv; };
   std::vector<WL> wl;
+  // pair lines (relpairs.txt, expanded under the 48 symmetries): (R of the first orbit, R of the second) -> line,
+  // on the 6x6x6 with depth 2 = first orbit, depth 3 = second; all for pairs of 3-cycles whose line has 9 moves
+  std::unordered_map<std::string, std::vector<cc::Mv>> wpair;
+  int pairMax = 0;
   int phiD[24], phiM[24], phiW[24], phiWinv[24];
   const int nW = My, nD = My, nM = odd ? My : 0;  // orbits: wing depths 2..My+1, diagonal depths 2..My+1, mid depths 2..My+1
   const Ctr cRestLoad = ctrNow();
@@ -1324,6 +1334,44 @@ int main(int argc, char **argv) {
               if (seenT.insert(t).second) addWL(m2);
             }
         }
+        {
+          const std::string pf = certW + "/relpairs.txt";
+          std::string pd;
+          if (!readAll(pf, pd)) { fprintf(stderr, "cannot read %s (--wingorder seq does without it)\n", pf.c_str()); return 1; }
+          auto relR = [&](const std::vector<cc::Mv> &mv, int8_t *R) {
+            int W[24], G[24], Gi[24];
+            for (int k = 0; k < 24; k++) W[k] = G[k] = k;
+            for (auto &m : mv) {
+              for (int k = 0; k < 24; k++) W[k] = mw[m.face][m.depth][m.amt][W[k]];
+              if (m.depth == 1) for (int k = 0; k < 24; k++) G[k] = mw[m.face][1][m.amt][G[k]];
+            }
+            for (int k = 0; k < 24; k++) Gi[G[k]] = k;
+            for (int k = 0; k < 24; k++) R[k] = Gi[W[k]];
+          };
+          long np = 0;
+          for (size_t s0 : lineStarts(pd)) {
+            const std::string l = lineAtPos(pd, s0);
+            if (l.empty() || l[0] == '#') continue;
+            std::vector<cc::Mv> mv;
+            if (!cc::parseMoves(l, mv) || mv.empty()) { fprintf(stderr, "%s: bad line\n", pf.c_str()); return 1; }
+            for (auto &m : mv) if (m.depth < 1 || m.depth > 3) { fprintf(stderr, "%s: depth outside 1..3\n", pf.c_str()); return 1; }
+            np++;
+            pairMax = std::max<int>(pairMax, mv.size());
+            for (auto &y : gsyms) {
+              const auto m2 = symMoves(y, mv);
+              std::vector<cc::Mv> ma, mb;
+              for (auto m : m2) {
+                if (m.depth != 3) ma.push_back(m);
+                if (m.depth != 2) { if (m.depth == 3) m.depth = 2; mb.push_back(m); }
+              }
+              int8_t RA[24], RB[24];
+              relR(ma, RA);
+              relR(mb, RB);
+              wpair.emplace(std::string((char *)RA, 24) + std::string((char *)RB, 24), m2);
+            }
+          }
+          fprintf(stderr, "wing pair lines: %ld classes of %s, %zu pairs, longest %d\n", np, pf.c_str(), wpair.size(), pairMax);
+        }
         std::stable_sort(wl.begin(), wl.end(), [](const WL &a, const WL &b) { return a.ratio < b.ratio; });
         fprintf(stderr, "relative wing lines: %zu (3-cycles %zu, and %ld multi-cycle classes of %s)\n", wl.size(), w3.size(), nc, cf.c_str());
       }
@@ -1401,14 +1449,17 @@ int main(int argc, char **argv) {
   }
   tLoadRest.add(cRestLoad, ctrNow());
   const int Pb = bound ? XUD + XAX : 80;
-  int Mb = 0, Db = 0, Wb = 0, Cb = odd || relW ? 20 : t3::cornerMax;
+  int Mb = 0, Db = 0, Wb = 0, wOnce = 0, Cb = odd || relW ? 20 : t3::cornerMax;
   if (!oblOnly) {
     for (int s = 0; s < 3; s++) Db += diag[s].worst;
     if (odd) for (int s = 0; s < 2; s++) Mb += mid[s].worst;
     if (stagedW) for (int s = 0; s < 4; s++) Wb += wing[s].longest;
     else Wb = 5 + 12 * w3Max;  // per orbit; + 4 once (below)
+    // relative interleaved with pair lines: every step <= pairMax / 2 per unit of need, except a last orbit's
+    // steps alone (<= w3Max each): 5 + 6 pairMax per orbit, + 12 (w3Max - pairMax / 2) once
+    if (!wpair.empty() && pairMax < 2 * w3Max) { Wb = 5 + 6 * pairMax; wOnce = 6 * (2 * w3Max - pairMax); }
   }
-  const long polyBound = (long)pairs.size() * Pb + (oblOnly ? 0 : (long)nM * Mb + (long)nD * Db + Cb + (long)nW * Wb + (oblOnly || stagedW ? 0 : 4));
+  const long polyBound = (long)pairs.size() * Pb + (oblOnly ? 0 : (long)nM * Mb + (long)nD * Db + Cb + (long)nW * Wb + (oblOnly || stagedW ? 0 : 4) + (oblOnly || nW == 0 ? 0 : wOnce));
   printf("# N=%d: %zu oblique pairs%s; mode %s\n", N, pairs.size(), solvedObl ? " (started solved: --solvedobl)" : "", bound ? "boundary choice" : "table lines (plain sum)");
   if (bound) printf("# bounds: 1ud + 2ud <= %d, 3ax + 4op <= %d; actions of at most %d moves, slack %d, deep %d (second action at most %d)\n", XUD, XAX, C, SL, DEEP, DP);
   if (!oblOnly)
@@ -1676,9 +1727,12 @@ int main(int argc, char **argv) {
         if (relW && !seqW) {
           // interleaved: each step plays, over every unsolved orbit, the line with the fewest moves per unit of need
           // it removes.  A line acts at frame Fw as Fw^-1 R Fw; with rt = Fw r Fw^-1 the new need is need(R rt).
-          // Every step costs at most w3Max per unit (the 3-cycles are candidates), and it changes only its own
-          // orbit's need, so each orbit still costs at most w3Max x need <= Wb - 5.
+          // Step rule (wingpaircheck): when the best line costs more than pairMax / 2 per unit, every unsolved orbit can
+          // only be lowered by 9-move 3-cycles; with two or more unsolved, a pair line (<= pairMax) lowers two of
+          // them.  So every step is <= pairMax / 2 per unit except a last orbit's steps alone (<= w3Max): the wings
+          // cost at most (Wb - 5) per orbit + wOnce in all.  Without pair lines: <= w3Max per unit, per orbit.
           std::vector<int> n0(My), tot(My, 0);
+          long pairSteps = 0;
           for (int o = 0; o < My; o++) { int r[24]; relOf(o + 2, r); n0[o] = need(r); }
           while (true) {
             // per orbit its best line (in parallel over the orbits), then the best orbit
@@ -1730,6 +1784,48 @@ int main(int argc, char **argv) {
             size_t bi = 0;
             for (int o = 0; o < My; o++) if (nbs[o] && ob[o].sc < best) best = ob[o].sc, bo = o, bi = ob[o].i, bdrop = ob[o].drop, bh = ob[o].h;
             if (bo < 0) break;
+            int unsolved = 0;
+            for (int o = 0; o < My; o++) unsolved += nbs[o] > 0;
+            if (!wpair.empty() && (pairTestW || best > pairMax / 2.0) && unsolved >= 2) {
+              // pair step: per unsolved orbit its lowering 3-cycles R (in line coordinates: need(R rt) = need - 1)
+              std::vector<std::vector<std::string>> lowR(My);
+              for (int o = 0; o < My; o++) {
+                if (!nbs[o]) continue;
+                int rt[24];
+                for (int x = 0; x < 24; x++) rt[Fw[x]] = Fw[rs[o][x]];
+                for (auto &a : w3) {
+                  int8_t R[24];
+                  int Gi[24], q[24];
+                  for (int k = 0; k < 24; k++) Gi[a.G[k]] = k;
+                  for (int k = 0; k < 24; k++) R[k] = Gi[a.dst[k]];
+                  for (int x = 0; x < 24; x++) q[x] = R[rt[x]];
+                  if (need(q) == nbs[o] - 1) lowR[o].push_back(std::string((char *)R, 24));
+                }
+              }
+              const std::vector<cc::Mv> *bl = nullptr;
+              int p1 = -1, p2 = -1;
+              for (int o1 = 0; o1 < My; o1++)
+                for (int o2 = 0; o2 < My; o2++) {
+                  if (o1 == o2 || !nbs[o1] || !nbs[o2]) continue;
+                  for (auto &a : lowR[o1])
+                    for (auto &b : lowR[o2]) {
+                      auto it = wpair.find(a + b);
+                      if (it != wpair.end() && (!bl || it->second.size() < bl->size())) bl = &it->second, p1 = o1, p2 = o2;
+                    }
+                }
+              if (!bl && !pairTestW) die("interleaved wings: no pair line for two orbits that need 9-move 3-cycles");
+              if (bl) {
+              const int dep[4] = {0, 1, p1 + 2, p2 + 2};
+              playW(*bl, dep);
+              tot[p1] += (bl->size() + 1) / 2, tot[p2] += bl->size() / 2;
+              pairSteps++;
+              int ra[24], rb[24];
+              relOf(p1 + 2, ra);
+              relOf(p2 + 2, rb);
+              if (need(ra) != nbs[p1] - 1 || need(rb) != nbs[p2] - 1) die("interleaved wings: a pair line did not lower both orbits");
+              continue;
+              }
+            }
             int r0[24];
             relOf(bo + 2, r0);
             const int before = need(r0);
@@ -1745,8 +1841,14 @@ int main(int argc, char **argv) {
             relOf(o + 2, rr);
             for (int t = 0; t < 24; t++) if (rr[t] != t) die("wing depth " + std::to_string(o + 2) + ": not solved");
             cnt[4] += tot[o];
-            if (tot[o] > Wb - 5) fails++;
+            if (wpair.empty() && tot[o] > Wb - 5) fails++;
             if (detail) printf("cube %d wing %d: need %d, %d moves\n", cu + 1, o + 2, n0[o], tot[o]);
+          }
+          {
+            long all = 0;
+            for (int o = 0; o < My; o++) all += tot[o];
+            if (!wpair.empty() && !pairTestW && all > (long)My * (Wb - 5) + wOnce) fails++;
+            if (detail && pairSteps) printf("cube %d wings: %ld pair steps\n", cu + 1, pairSteps);
           }
           flushSeg();
         } else

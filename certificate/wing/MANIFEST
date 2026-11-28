@@ -1,4 +1,5 @@
-Wing orbit certificate.  Default method (2026-11-28): W = 113 per wing orbit relative to the frame, plus 4 once,
+Wing orbit certificate.  Default method (2026-11-28): W = 107 per wing orbit relative to the frame, plus 10 once (113 per orbit
+plus 4 once from relcycles.txt alone; the pair lines of relpairs.txt bring it to 107),
 then one 3x3x3 solve of corners and edges (at most 20).  Also: pure 3-cycles W = 149 plus 4 once (certsolve
 --purewings), staged W = 162 (certsolve --stagedwings).
 
@@ -56,3 +57,13 @@ Rule: a stage uses the algorithms that keep its placed wings home; a Dijkstra se
 the stage positions, each algorithm costing its move count, reaches every position within the worst
 above.  A position's solving sequence is the algorithms along its path, concatenated.
 Expanded by certsolve (certrest.h WingStage::build); the full form is 4.6 GB.
+
+relpairs.txt: 768 lines, one per class under the 48 symmetries, of 6x6x6 sequences of outer turns and slice turns
+of depth 2 (one wing orbit) and depth 3 (another; any two distinct orbit depths on any n).  For every ordered pair
+of relative 3-cycles whose relcycles.txt line has 9 moves (192 x 192 = 36,864 pairs) some line or symmetry image
+does both at once in at most 17 moves (lengths 11:16 12:40 16:592 17:120).  Built by devtools/relpair.cpp in
+rokicki/orbitsolve: a line for one orbit whose outer turns set up the other orbit's 3-cycle (each part a verified
+single-orbit line), batches A B A^-1 with a slice of each orbit, and shared setups.  certsolve's step rule: play
+a line at <= 8.5 moves per unit of need when one exists; else every unsolved orbit needs a 9-move 3-cycle, and
+with two or more unsolved a pair line lowers two of them.  So W = 5 + 12 x 8.5 = 107 per orbit, plus 4 + 6 once.
+Check: tools/wingpaircheck relcycles.txt relpairs.txt (--maxn 12): PASS.

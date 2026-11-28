@@ -4,15 +4,15 @@
 
 | | even n | odd n |
 |---|---|---|
-| **certified (P = 80)** | 10 n^2 + 18.5 n - 53 | 10 n^2 + 18 n - 120 |
-| **with boundary passes (P = 71)** | (71 n^2 + 202 n - 496) / 8 | (71 n^2 + 216 n - 1095) / 8 |
+| **certified (P = 80)** | 10 n^2 + 15.5 n - 41 | 10 n^2 + 15 n - 105 |
+| **with boundary passes (P = 71)** | (71 n^2 + 178 n - 400) / 8 | (71 n^2 + 192 n - 975) / 8 |
 
 moves in the single-slice turn metric (SSTM: a quarter or half turn of any one layer counts 1). For small n:
 
 | n | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 16 | 20 | 32 | 64 | 100 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| P = 80 | 181 | 220 | 418 | 496 | 735 | 852 | 1,132 | 1,288 | 1,609 | 2,803 | 4,317 | 10,779 | 42,091 | 101,797 |
-| P = 71 | 181 | 220 | 409 | 487 | 708 | 825 | 1,078 | 1,234 | 1,519 | 2,614 | 3,993 | 9,834 | 37,906 | 91,213 |
+| P = 80 | 181 | 220 | 412 | 490 | 723 | 840 | 1,114 | 1,270 | 1,585 | 2,767 | 4,269 | 10,695 | 41,911 | 101,509 |
+| P = 71 | 181 | 220 | 403 | 481 | 696 | 813 | 1,060 | 1,216 | 1,495 | 2,578 | 3,945 | 9,750 | 37,726 | 90,925 |
 
 To our knowledge these are the first explicit upper bounds for every n from 6 on; see
 [Comparison](#comparison-with-published-bounds).
@@ -47,7 +47,7 @@ interchangeable.
 | 4 | each oblique pair: F vs B and L vs R | 4op: 22 | **P = 80** per pair |
 | 5 | each mid orbit (odd n) | U and D 18, then the side ring 21 | **M = 39** |
 | 6 | each diagonal orbit | D 10, U 16, the side ring 18 | **D = 44** |
-| 7 | the wing orbits, each solved relative to the frame of corners and edges (which outer turns move as a 3x3x3; centres stay solved) | one parity fix for all odd orbits (4 + 5 per odd orbit), then at most 12 relative 3-cycles of at most 9 moves per orbit | **W = 113**, plus 4 once |
+| 7 | the wing orbits, each solved relative to the frame of corners and edges (which outer turns move as a 3x3x3; centres stay solved) | one parity fix for all odd orbits (4 + 5 per odd orbit), then relative 3-cycles (at most 9 moves), and a pair line (at most 17) lowering two orbits when every orbit needs a 9-move 3-cycle | **W = 107**, plus 10 once |
 | 8 | corners and edges (the midges on odd n; the wings, now paired, on even n) | one 3x3x3 solve with face turns | **20** |
 
 The first four phases are the obliques, which make up almost all of the cube for large n. Their algorithms
@@ -59,7 +59,7 @@ are written once for the pair (2, 3) / (3, 2) of a 6x6x6 and work for every pair
 
 That gives the polynomials above; centres alone take P k(k - 1)/2 + D k (+ M k), about P n^2 / 8.
 
-### Where 113 comes from: wings by 3-cycles relative to the frame
+### Where 107 comes from: wings by 3-cycles relative to the frame
 
 Corners, midges and the other wing orbits are moved only by outer turns, so together they form a **frame**
 that outer turns move as a legal 3x3x3 position.  Outer turns also never move a centre off its face.  So each
@@ -76,20 +76,31 @@ very end brings the frame home, and every wing orbit with it.
    turns in front act as one-sided setups.  `wing/relcycles.txt` gives a line for each of the 4,048 relative
    3-cycles, at most 9 moves each (5:864 6:2480 7:248 8:264 9:192).
 
-So an orbit takes at most 5 + 12 x 9 = **113** moves, plus 4 once, plus the final 3x3x3 solve (20; on even n
-this replaces the corners-only 11).
+3. **Pairs when every orbit is stuck at 9.**  All orbits share the frame, and a line for one orbit moves the
+   frame for the others for free.  `wing/relpairs.txt` (768 lines, one per symmetry class) gives, for every
+   pair of 3-cycles whose own lines need 9 moves (192 x 192 = 36,864 pairs), one 6x6x6 line of at most 17
+   moves doing both at once (depth 2 = one orbit, depth 3 = the other): mostly a line for one orbit chosen so
+   that its outer turns set up the other orbit's 3-cycle, a few batches `A B A^-1` with a slice of each orbit.
+   Step rule: play a line costing at most 8.5 moves per unit of need when there is one (any 3-cycle of at most
+   8 moves qualifies); otherwise every unsolved orbit needs a 9-move 3-cycle, and if two or more are unsolved a
+   pair line lowers two of them for at most 17.  Only a last remaining orbit takes 9-move steps alone.
+
+So an orbit takes at most 5 + 12 x 8.5 = **107** moves, plus 4 + 12 x 0.5 = 10 once, plus the final 3x3x3
+solve (20; on even n this replaces the corners-only 11).  For one orbit alone, 3-cycles cannot do better
+than 113: every 3-cycle's line is optimal among all lines of up to 8 moves (exhaustive search).
 
 All orbits share the frame, so certsolve works on them together: each step plays, over every unsolved orbit,
 the line that removes the most need per move, from the 3-cycles and from `wing/relcores.txt` (1,061 classes,
 under symmetry, of 5- to 7-move lines with larger relative effects: double 3-cycles, 5-cycles, 7-cycles, ...).
-Every step still costs at most 9 moves per unit of need and touches only its own orbit's need, so the bound
+The step rule above only changes what it does when every orbit is stuck at 9, so the bound
 stands.  Typical: about 46 moves per orbit at n = 20 (43 with `--wingsetup`, which also tries each line after
 one outer turn, about 13x slower; one orbit at a time with 3-cycles only, `--wingorder seq`:
 about 57; pure 3-cycles: about 90).
 `certsolve --purewings` keeps corners and midges in place throughout (pure 3-cycles of `wing/cycles.txt`,
 at most 12 moves: W = 149), `--stagedwings` uses the older staged method (W = 162).  `wing3check --relative`
 checks the lines (relative effect, side effects on every size and depth), their coverage, the lemma for every
-cycle type and the parity fix on every size up to 20.
+cycle type and the parity fix on every size up to 20; `wingpaircheck` checks the pair lines (both effects,
+side effects on every size up to 12 and every ordered pair of depths, coverage of all 36,864 pairs).
 
 ### Where 80 comes from
 
@@ -143,7 +154,7 @@ worst cases, and the rule for rebuilding the full tables.
 |---|---|---|
 | `oblique/` | the four oblique pair stages (P = 80), small form: lines not one stage move away from a shorter class (3.9M of 28.9M lines); the full tables are rebuilt by a breadth-first pass | 206 MB |
 | `mid/`, `diagonal/` | the mid and diagonal stages, concise form: a few kept lines; short ones serve as moves of a Dijkstra search that rebuilds every position within the stage worst | 240 KB, 72 KB |
-| `wing/` | `relcycles.txt`: one line per 3-cycle relative to the frame (4,048, at most 9 moves; the default wing method); `relcores.txt`: 1,061 multi-cycle relative lines (speed-ups only); `cycles.txt`: one line per pure 3-cycle (at most 12; `--purewings`); `actions.txt`: the wing algorithms (5,332, under symmetry) for the staged method | 73 + 22 + 101 + 144 KB |
+| `wing/` | `relcycles.txt`: one line per 3-cycle relative to the frame (4,048, at most 9 moves; the default wing method); `relcores.txt`: 1,061 multi-cycle relative lines (speed-ups only); `relpairs.txt`: 768 two-orbit lines for pairs of 9-move 3-cycles (at most 17); `cycles.txt`: one line per pure 3-cycle (at most 12; `--purewings`); `actions.txt`: the wing algorithms (5,332, under symmetry) for the staged method | 73 + 22 + 34 + 101 + 144 KB |
 
 Corners (11, even n) and corners plus midges (20, odd n) need no certificate: they are the 3x3x3 corner
 group's diameter (a full breadth-first search) and God's number for the 3x3x3.
@@ -220,6 +231,7 @@ same way but take much longer (AX 38: about 3 days of search and 10.6 hours of c
 | `pairdepth` | the pair sequences work for every pair (p, q) |
 | `diagcheck`, `midcheck`, `wingcheck` | check diagonal, mid and wing stage lines on every size and depth (their coverage check needs the full forms, which are not included; certsolve rebuilds them in memory) |
 | `wing3check` | check the 3-cycle wing methods: `relcycles.txt` (`--relative`), `relcores.txt` (`--cores`: side effects) or `cycles.txt` lines (side effects on every size and depth), all 4,048 three-cycles, at most 12 per orbit, and the parity fix |
+| `wingpaircheck` | check `relpairs.txt`: each line lowers two orbits by a 9-move 3-cycle each in at most 17 moves (side effects on every size up to 12 and every ordered pair of depths), and the lines with their symmetry images cover all 36,864 such pairs |
 | `boundx`, `boundcheck` | UD boundary search and check (CPU) |
 | `axbx`, `axbcheck` | 3ax/4op boundary search and check (CPU) |
 | `gpuboundx`, `gpubound`, `gpuaxbx`, `gpuaxbcheck` | the same on the GPU |
@@ -236,7 +248,7 @@ same way but take much longer (AX 38: about 3 days of search and 10.6 hours of c
 |---|---|---|---|
 | 4 | 53 SSTM (Shuang Chen, 2015) [1][2] | 181 | 181 |
 | 5 | 130 OBTM, so <= 260 SSTM (Speedsolving forum, 2018) [3] | 220 | 220 |
-| 6 and up | none found; lower bounds only (6x6x6: 72, 7x7x7: 95) [1][4] | 418, 496, ... | 409, 487, ... |
+| 6 and up | none found; lower bounds only (6x6x6: 72, 7x7x7: 95) [1][4] | 412, 490, ... | 403, 481, ... |
 | large n | Theta(n^2 / log n), constants not given [5] | ~10 n^2 | ~8.9 n^2 |
 
 For the 4x4x4 and 5x5x5, whole-cube reduction searches do far better than orbit-by-orbit solving.
